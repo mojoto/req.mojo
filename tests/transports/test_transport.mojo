@@ -11,12 +11,13 @@ from std.os import getenv
 from std.testing import assert_equal, assert_true
 
 
-def test_empty_literal_transport_options_use_direct_tls() raises:
-    var client = Client(
-        ca_file=getenv("REQ_TEST_CA_FILE"), cert="", key="", unix_socket=""
-    )
-    var response = client.get(getenv("REQ_TEST_TLS_URL") + "/empty")
-    assert_equal(response.status_code, 204)
+def test_default_and_explicit_empty_paths_use_direct_tls() raises:
+    var ca = getenv("REQ_TEST_CA_FILE")
+    var url = getenv("REQ_TEST_TLS_URL") + "/empty"
+    var explicit = Client(ca_file=ca, cert="", key="", unix_socket="")
+    var defaults = Client(ca_file=ca)
+    assert_equal(explicit.get(url).status_code, 204)
+    assert_equal(defaults.get(url).status_code, 204)
 
 
 def test_native_transport() raises:
