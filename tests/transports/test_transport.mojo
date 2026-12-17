@@ -1,5 +1,5 @@
 """Transport tests."""
-from req import Bytes, ErrorKind, Timeout
+from req import Bytes, Client, ErrorKind, Timeout
 from req._transports.default import (
     CurlStream,
     close_pool,
@@ -9,6 +9,14 @@ from req._transports.default import (
 from req._utils import decode_utf8
 from std.os import getenv
 from std.testing import assert_equal, assert_true
+
+
+def test_empty_literal_transport_options_use_direct_tls() raises:
+    var client = Client(
+        ca_file=getenv("REQ_TEST_CA_FILE"), cert="", key="", unix_socket=""
+    )
+    var response = client.get(getenv("REQ_TEST_TLS_URL") + "/empty")
+    assert_equal(response.status_code, 204)
 
 
 def test_native_transport() raises:

@@ -1,6 +1,6 @@
 """Ownership-safe handles for the native pull-based transport."""
 
-from std.ffi import c_int, c_size_t
+from std.ffi import c_char, c_int, c_size_t
 from std.memory import Pointer, ArcPointer
 from .._exceptions import HTTPError, ErrorKind
 from .._types import Bytes
@@ -28,6 +28,16 @@ def release_pool(mut handle: Pool):
 
 def _seconds(value: Optional[Float64]) -> Float64:
     return value.value() if value else -1.0
+
+
+def _c_string(
+    mut value: String,
+) -> Pointer[c_char, ImmOrigin(origin_of(value))]:
+    # Empty literals can point into unrelated static data on Linux. Give C
+    # a real NUL terminator even when there are no bytes to copy.
+    if not value:
+        value = String()
+    return value.as_c_string_span().ptr()
 
 
 struct CurlStream(SyncByteStream):
@@ -80,9 +90,7 @@ struct CurlStream(SyncByteStream):
             .ptr()
             .unsafe_origin_cast[ImmutAnyOrigin](),
             url.as_c_string_span().ptr().unsafe_origin_cast[ImmutAnyOrigin](),
-            headers.as_c_string_span()
-            .ptr()
-            .unsafe_origin_cast[ImmutAnyOrigin](),
+            _c_string(headers).unsafe_origin_cast[ImmutAnyOrigin](),
             raw_pointer.unsafe_origin_cast[ImmutAnyOrigin](),
             c_size_t(len(content.value()) if content else 0),
             c_int(Bool(content)),
@@ -90,16 +98,12 @@ struct CurlStream(SyncByteStream):
             _seconds(timeout.read),
             _seconds(timeout.write),
             c_int(verify),
-            ca.as_c_string_span().ptr().unsafe_origin_cast[ImmutAnyOrigin](),
+            _c_string(ca).unsafe_origin_cast[ImmutAnyOrigin](),
             upload_handle,
             _seconds(timeout.pool),
-            proxy.as_c_string_span().ptr().unsafe_origin_cast[ImmutAnyOrigin](),
-            no_proxy.as_c_string_span()
-            .ptr()
-            .unsafe_origin_cast[ImmutAnyOrigin](),
-            ca_path.as_c_string_span()
-            .ptr()
-            .unsafe_origin_cast[ImmutAnyOrigin](),
+            _c_string(proxy).unsafe_origin_cast[ImmutAnyOrigin](),
+            _c_string(no_proxy).unsafe_origin_cast[ImmutAnyOrigin](),
+            _c_string(ca_path).unsafe_origin_cast[ImmutAnyOrigin](),
         )
         if not self.handle:
             raise HTTPError(
@@ -116,11 +120,9 @@ struct CurlStream(SyncByteStream):
             _seconds(timeout.total),
             control,
             _report,
-            cert.as_c_string_span().ptr().unsafe_origin_cast[ImmutAnyOrigin](),
-            key.as_c_string_span().ptr().unsafe_origin_cast[ImmutAnyOrigin](),
-            unix_socket.as_c_string_span()
-            .ptr()
-            .unsafe_origin_cast[ImmutAnyOrigin](),
+            _c_string(cert).unsafe_origin_cast[ImmutAnyOrigin](),
+            _c_string(key).unsafe_origin_cast[ImmutAnyOrigin](),
+            _c_string(unix_socket).unsafe_origin_cast[ImmutAnyOrigin](),
             c_int(prefetch),
         )
         if wait:
