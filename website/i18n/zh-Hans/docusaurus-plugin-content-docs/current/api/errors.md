@@ -142,3 +142,10 @@ def write_to(self, mut writer: Some[Writer])
 ## `ErrorKind.PoolTimeout`
 
 等待连接池或 HTTP/2 对端流容量超过 `Timeout.pool`。
+
+## 传输控制
+
+- `TotalTimeout` 整个操作超过总时限。
+- `ResponseTooLarge` 累计读取超过响应字节上限。
+- `Cancelled` 调用方已取消请求。
+- `DownloadError` 下载范围、长度校验或本地写入失败。

@@ -11,6 +11,8 @@ a finite list of chunks. It cannot be combined with `content`, `data`,
 `json`, or `files`.
 
 ```text
+RequestBody.from_stream[T: SyncByteStream](var source: T) raises HTTPError -> RequestBody
+def is_replayable(self) raises HTTPError -> Bool
 RequestBody.from_file(path: String) raises HTTPError -> RequestBody
 RequestBody.from_bytes(content: Bytes) raises HTTPError -> RequestBody
 RequestBody.from_chunks(
@@ -97,3 +99,5 @@ def main() raises:
 307/308 redirects preserve the body and require a replayable source; attempting
 to replay a consumed one-shot upload raises `StreamConsumed`. Redirects that
 convert the request to GET drop its body. Uploads work over HTTP/1.1 and HTTP/2.
+
+See [Retries, batches and transfers](../transfers.md).

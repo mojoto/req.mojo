@@ -1,7 +1,11 @@
 /* A pull-based, single-threaded libcurl bridge. Policy lives in Mojo. */
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE
+#endif
 #include <curl/curl.h>
 #include <limits.h>
 #include <pthread.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <sys/stat.h>
@@ -14,6 +18,8 @@
 #include <strings.h>
 #include <time.h>
 #include <zlib.h>
+#include "_codecs.h"
+#include "_download.h"
 
 #define MAX_DECODERS 5
 
@@ -21,6 +27,7 @@ static pthread_once_t curl_once = PTHREAD_ONCE_INIT;
 static CURLcode curl_init_result = CURLE_FAILED_INIT;
 
 static void initialize_curl(void) {
+    load_codecs();
     curl_init_result = curl_global_init(CURL_GLOBAL_DEFAULT);
     if (curl_init_result == CURLE_OK) atexit(curl_global_cleanup);
 }
@@ -28,7 +35,11 @@ static void initialize_curl(void) {
 typedef struct {
     z_stream stream;
     unsigned char input[CURL_MAX_WRITE_SIZE];
-    int gzip, initialized, ended;
+    enum Coding coding;
+    void *codec;
+    size_t offset, size;
+    int flush;
+    int initialized, ended;
     unsigned char *probe;
     size_t probe_size;
     int probing;
@@ -40,6 +51,8 @@ struct UploadPart {
     unsigned char *bytes;
     size_t size;
     int fd;
+    int64_t (*pull)(void *, unsigned char *, size_t);
+    void *source;
 };
 typedef struct BodyUse BodyUse;
 struct BodyUse { size_t refs; int used; };
@@ -52,6 +65,14 @@ typedef struct {
     size_t size;
     int known_length, replayable;
 } UploadBody;
+
+int req_random_bytes(void *data, size_t size) {
+    FILE *input = fopen("/dev/urandom", "rb");
+    if (!input) return 0;
+    size_t count = fread(data, 1, size, input);
+    fclose(input);
+    return count == size;
+}
 
 void *req_body_new(int known_length, int replayable) {
     UploadBody *body = calloc(1, sizeof(*body));
@@ -113,6 +134,20 @@ int req_body_bytes(void *handle, const unsigned char *bytes, size_t size) {
     return append_part(handle, part);
 }
 
+int req_body_stream(void *handle, void *source,
+                    int64_t (*pull)(void *, unsigned char *, size_t)) {
+    UploadPart *part = calloc(1, sizeof(*part));
+    if (!part) return 4;
+    part->fd = -1;
+    part->source = source;
+    part->pull = pull;
+    return append_part(handle, part);
+}
+
+int req_body_replayable(void *handle) {
+    return ((UploadBody *)handle)->replayable;
+}
+
 int req_body_file(void *handle, const char *path) {
     int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) return 4;
@@ -161,7 +196,10 @@ int req_body_append(void *handle, void *source) {
         if (error >= 0) return error;
     }
     for (UploadPart *part = other->head; part; part = part->next) {
-        if (part->fd < 0) {
+        if (part->pull) {
+            int error = req_body_stream(body, part->source, part->pull);
+            if (error >= 0) return error;
+        } else if (part->fd < 0) {
             int error = req_body_bytes(body, part->bytes, part->size);
             if (error >= 0) return error;
         } else {
@@ -196,9 +234,10 @@ int req_proxy_validate(const char *proxy) {
     CURLU *url = curl_url();
     if (!url) return 2;
     char *scheme = NULL, *path = NULL, *value = NULL;
-    int valid = curl_url_set(url, CURLUPART_URL, proxy, 0) == CURLUE_OK &&
+    int valid = curl_url_set(url, CURLUPART_URL, proxy, CURLU_NON_SUPPORT_SCHEME) == CURLUE_OK &&
         curl_url_get(url, CURLUPART_SCHEME, &scheme, 0) == CURLUE_OK &&
-        (!strcmp(scheme, "http") || !strcmp(scheme, "https"));
+        (!strcmp(scheme, "http") || !strcmp(scheme, "https") ||
+         !strcmp(scheme, "socks5") || !strcmp(scheme, "socks5h"));
     if (curl_url_get(url, CURLUPART_PATH, &path, 0) == CURLUE_OK)
         valid &= !strcmp(path, "/");
     if (curl_url_get(url, CURLUPART_QUERY, &value, 0) == CURLUE_OK) valid = 0;
@@ -227,6 +266,7 @@ struct Connection {
 };
 typedef struct {
     CURLM *multi;
+    CURL *idle_easy;
     Transfer *head;
     Connection *connections;
     size_t refs;
@@ -249,10 +289,13 @@ struct Transfer {
     UploadPart *upload_part;
     size_t upload_offset;
     int body_started, upload_eof, admitted, multiplex_wait;
-    double pool_timeout;
+    double pool_timeout, deadline, timings[5];
+    int (*report)(void *, int64_t, int64_t, int64_t, int64_t);
+    void *control;
+    int unix_socket, batch, prefetch, has_encoding;
     char *headers;
     size_t header_size, header_capacity;
-    unsigned char body[CURL_MAX_WRITE_SIZE];
+    unsigned char *decoded_block;
     size_t body_size, body_offset;
     int header_ready, paused, receiving, done, error, connected;
     double connect_timeout, read_timeout, write_timeout;
@@ -261,6 +304,8 @@ struct Transfer {
     Decoder *decoders;
     int decoder_count;
     int decoders_ready;
+    /* Keep this last. Only the bytes written by on_body are ever read. */
+    unsigned char body[CURL_MAX_WRITE_SIZE];
 };
 
 static double now_seconds(void) {
@@ -392,6 +437,7 @@ static int cache_endpoints(Connection *c) {
 static int on_request(void *context, char *remote_ip, char *local_ip,
                       int remote_port, int local_port) {
     Transfer *t = context;
+    if (t->unix_socket) return CURL_PREREQFUNC_OK;
     release_connection(t); /* A retry may have selected another connection. */
     for (Connection *c = t->pool->connections; c; c = c->next) {
         if (cache_endpoints(c) && c->local_port == local_port &&
@@ -440,9 +486,25 @@ static int needs_fresh_connection(Transfer *t) {
 
 static void release_pool(Pool *p) {
     if (--p->refs == 0) {
+        if (p->idle_easy) curl_easy_cleanup(p->idle_easy);
         curl_multi_cleanup(p->multi);
         free(p);
     }
+}
+
+static void capture_timings(Transfer *t) {
+    if (!t->easy) return;
+    curl_easy_getinfo(t->easy, CURLINFO_NAMELOOKUP_TIME, &t->timings[0]);
+    curl_easy_getinfo(t->easy, CURLINFO_CONNECT_TIME, &t->timings[1]);
+    curl_easy_getinfo(t->easy, CURLINFO_APPCONNECT_TIME, &t->timings[2]);
+    curl_easy_getinfo(t->easy, CURLINFO_STARTTRANSFER_TIME, &t->timings[3]);
+    curl_easy_getinfo(t->easy, CURLINFO_TOTAL_TIME, &t->timings[4]);
+}
+
+void req_transfer_timings(void *handle, double *times) {
+    Transfer *t = handle;
+    capture_timings(t);
+    memcpy(times, t->timings, sizeof(t->timings));
 }
 
 static void finish(Transfer *t, int error) {
@@ -452,8 +514,16 @@ static void finish(Transfer *t, int error) {
     if (t->easy) {
         /* libcurl cancels individual HTTP/2 streams and retires broken
            connections itself. FORBID_REUSE would discard healthy peers. */
-        curl_multi_remove_handle(t->pool->multi, t->easy);
-        curl_easy_cleanup(t->easy);
+        capture_timings(t);
+        CURLMcode removed = curl_multi_remove_handle(t->pool->multi, t->easy);
+        /* At most one detached, successful handle per client. Reset all
+           options before the request's headers and callback owners go away. */
+        if (removed == CURLM_OK && error < 0 && !t->pool->idle_easy && !t->pool->closed) {
+            curl_easy_reset(t->easy);
+            t->pool->idle_easy = t->easy;
+        } else {
+            curl_easy_cleanup(t->easy);
+        }
         t->easy = NULL;
     }
     release_connection(t);
@@ -475,12 +545,12 @@ static int configure_decoders(Transfer *t) {
             while (length && (encoding[length - 1] == ' ' || encoding[length - 1] == '\t'))
                 encoding[--length] = 0;
             if (!strcasecmp(encoding, "identity")) continue;
-            if (count == MAX_DECODERS ||
-                (strcasecmp(encoding, "gzip") && strcasecmp(encoding, "deflate"))) {
-                free(headers);
-                return 13;
-            }
-            encodings[count++] = !strcasecmp(encoding, "gzip");
+            if (count == MAX_DECODERS) { free(headers); return 13; }
+            if (!strcasecmp(encoding, "gzip")) encodings[count++] = GZIP;
+            else if (!strcasecmp(encoding, "deflate")) encodings[count++] = DEFLATE;
+            else if (!strcasecmp(encoding, "br") && brotli.available) encodings[count++] = BROTLI;
+            else if (!strcasecmp(encoding, "zstd") && zstd.available) encodings[count++] = ZSTD;
+            else { free(headers); return 13; }
         }
     }
     free(headers);
@@ -489,7 +559,7 @@ static int configure_decoders(Transfer *t) {
         if (!t->decoders) return 3;
         t->decoder_count = count;
         for (int i = 0; i < count; i++)
-            t->decoders[i].gzip = encodings[count - i - 1];
+            t->decoders[i].coding = encodings[count - i - 1];
     }
     return -1;
 }
@@ -499,7 +569,7 @@ static int map_error(CURLcode code, Transfer *t) {
     case CURLE_OK: return -1;
     case CURLE_COULDNT_RESOLVE_PROXY: case CURLE_COULDNT_RESOLVE_HOST: case CURLE_COULDNT_CONNECT: return 2;
     case CURLE_SSL_CONNECT_ERROR: case CURLE_PEER_FAILED_VERIFICATION:
-    case CURLE_SSL_CACERT_BADFILE: return 5;
+    case CURLE_SSL_CERTPROBLEM: case CURLE_SSL_CACERT_BADFILE: return 5;
     case CURLE_OPERATION_TIMEDOUT: return t->connected ? 8 : 7;
     case CURLE_SEND_ERROR: case CURLE_READ_ERROR: case CURLE_UPLOAD_FAILED: return 4;
     case CURLE_BAD_CONTENT_ENCODING: return 13;
@@ -520,8 +590,10 @@ static size_t on_headers(char *data, size_t size, size_t count, void *context) {
     if (n >= 5 && memcmp(data, "HTTP/", 5) == 0) {
         t->header_size = 0;
         t->header_ready = 0;
+        t->has_encoding = 0;
     }
     if (t->header_ready) return n; /* Trailers are not initial response headers. */
+    if (n >= 17 && !strncasecmp(data, "Content-Encoding:", 17)) t->has_encoding = 1;
     if (n > 262144 || t->header_size > 262144 - n) {
         t->error = 6;
         return 0;
@@ -561,7 +633,9 @@ static size_t on_headers(char *data, size_t size, size_t count, void *context) {
 static size_t on_body(char *data, size_t size, size_t count, void *context) {
     Transfer *t = context;
     size_t n = size * count;
-    if (!t->receiving || t->body_size != t->body_offset) {
+    /* A buffered request can accept its first block along with the headers.
+       Streaming requests retain demand-driven reads and pool reservations. */
+    if ((!t->receiving && !t->prefetch) || t->body_size != t->body_offset) {
         t->paused = 1;
         return CURL_WRITEFUNC_PAUSE;
     }
@@ -596,6 +670,17 @@ static size_t on_upload(char *buffer, size_t size, size_t count, void *context) 
     size_t capacity = size * count, filled = 0;
     while (t->upload_part && filled < capacity) {
         UploadPart *part = t->upload_part;
+        if (part->pull) {
+            if (filled) break;
+            int64_t got = part->pull(part->source, (unsigned char *)buffer, capacity);
+            if (got < 0 || (uint64_t)got > capacity) {
+                t->error = got < 0 ? (int)(-got - 1) : 4;
+                return CURL_READFUNC_ABORT;
+            }
+            if (got) return (size_t)got;
+            t->upload_part = part->next;
+            continue;
+        }
         size_t available = part->size - t->upload_offset;
         size_t n = capacity - filled < available ? capacity - filled : available;
         if (part->fd >= 0) {
@@ -710,14 +795,28 @@ static void admit_transfers(Pool *p) {
 
 static int on_progress(void *context, curl_off_t dt, curl_off_t dn, curl_off_t ut, curl_off_t un) {
     Transfer *t = context;
-    (void)dt; (void)ut;
+    if (dn == t->downloaded && un == t->uploaded) return 0;
+    if (t->control && t->report(t->control, dn, dt, un, ut)) {
+        t->error = 22;
+        return 1;
+    }
     double now = now_seconds();
     if (dn != t->downloaded) { t->downloaded = dn; t->last_read = now; }
     if (un != t->uploaded) { t->uploaded = un; t->last_write = now; t->last_read = now; }
     return 0;
 }
 
+static void check_controls(Pool *p) {
+    double now = now_seconds();
+    for (Transfer *t = p->head; t; t = t->next) {
+        if (t->done) continue;
+        if (t->control && t->report(t->control, -1, 0, 0, 0)) finish(t, 22);
+        else if (t->deadline && now >= t->deadline) finish(t, 20);
+    }
+}
+
 static void pump(Pool *p) {
+    check_controls(p);
     admit_transfers(p);
     if (!p->multi) return;
     int running;
@@ -750,7 +849,8 @@ static void pump(Pool *p) {
             if (t->pool_timeout > 0 && now - t->started >= t->pool_timeout) finish(t, 19);
         } else if (!t->connected) {
             if (t->connect_timeout > 0 && now - t->started >= t->connect_timeout) finish(t, 7);
-        } else if ((uint64_t)t->uploaded < t->upload_size) {
+        } else if ((uint64_t)t->uploaded < t->upload_size ||
+                   (t->upload_body && !t->upload_body->known_length && !t->upload_eof)) {
             if (t->write_timeout > 0 && now - t->last_write >= t->write_timeout) finish(t, 9);
         } else if (t->read_timeout > 0 && now - t->last_read >= t->read_timeout) {
             finish(t, 8);
@@ -803,8 +903,9 @@ void *req_transfer_new(void *handle, const char *method, const char *url,
                        const char *proxy, const char *no_proxy, const char *ca_path) {
     Pool *p = handle;
     if (!p || p->closed) return NULL;
-    Transfer *t = calloc(1, sizeof(*t));
+    Transfer *t = malloc(sizeof(*t));
     if (!t) return NULL;
+    memset(t, 0, offsetof(Transfer, body));
     t->pool = p;
     p->refs++;
     t->next = p->head;
@@ -818,7 +919,8 @@ void *req_transfer_new(void *handle, const char *method, const char *url,
     t->pool_timeout = pool_timeout;
     t->upload_body = upload_body;
     t->upload_part = upload_body ? upload_body->head : NULL;
-    t->easy = curl_easy_init();
+    t->easy = p->idle_easy ? p->idle_easy : curl_easy_init();
+    p->idle_easy = NULL;
     if (!t->easy) { finish(t, 2); return t; }
 #define SET(option, value) do { if (curl_easy_setopt(t->easy, option, value) != CURLE_OK) { finish(t, 6); return t; } } while (0)
     SET(CURLOPT_URL, url);
@@ -850,7 +952,7 @@ void *req_transfer_new(void *handle, const char *method, const char *url,
     SET(CURLOPT_PROXY_SSL_VERIFYHOST, verify ? 2L : 0L);
     if (ca_file && *ca_file) { SET(CURLOPT_CAINFO, ca_file); SET(CURLOPT_PROXY_CAINFO, ca_file); }
     if (ca_path && *ca_path) { SET(CURLOPT_CAPATH, ca_path); SET(CURLOPT_PROXY_CAPATH, ca_path); }
-    SET(CURLOPT_ACCEPT_ENCODING, "gzip, deflate");
+    SET(CURLOPT_ACCEPT_ENCODING, accepted_codings());
     SET(CURLOPT_HTTP_CONTENT_DECODING, 0L);
     long connect_ms = LONG_MAX;
     if (connect_timeout > 0 && connect_timeout < (double)LONG_MAX / 1000 - 1)
@@ -867,15 +969,17 @@ void *req_transfer_new(void *handle, const char *method, const char *url,
     int key_error;
     t->connection_key = request_key(p, url, proxy, no_proxy, verify, ca_file, ca_path, &key_error);
     if (!t->connection_key) { finish(t, key_error); return t; }
-    char *copy = strdup(headers);
-    if (!copy) { finish(t, 4); return t; }
-    char *save = NULL;
-    for (char *line = strtok_r(copy, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
-        struct curl_slist *next = curl_slist_append(t->request_headers, line);
-        if (!next) { free(copy); finish(t, 4); return t; }
-        t->request_headers = next;
+    if (*headers) {
+        char *copy = strdup(headers);
+        if (!copy) { finish(t, 4); return t; }
+        char *save = NULL;
+        for (char *line = strtok_r(copy, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+            struct curl_slist *next = curl_slist_append(t->request_headers, line);
+            if (!next) { free(copy); finish(t, 4); return t; }
+            t->request_headers = next;
+        }
+        free(copy);
     }
-    free(copy);
     struct curl_slist *next = curl_slist_append(t->request_headers, "Expect:");
     if (!next) { finish(t, 4); return t; }
     t->request_headers = next;
@@ -902,13 +1006,63 @@ void *req_transfer_new(void *handle, const char *method, const char *url,
     return t;
 }
 
+void req_transfer_configure(void *handle, double total, void *control,
+        int (*report)(void *, int64_t, int64_t, int64_t, int64_t),
+        const char *cert, const char *key, const char *socket_path, int prefetch) {
+    Transfer *t = handle;
+    if (t->done) return;
+    t->batch = 1;
+    t->prefetch = prefetch;
+    t->control = control;
+    t->report = report;
+    if (total > 0) t->deadline = t->started + total;
+    t->unix_socket = *socket_path != 0;
+    if ((*cert && curl_easy_setopt(t->easy, CURLOPT_SSLCERTTYPE, "PEM") != CURLE_OK) ||
+        (*key && curl_easy_setopt(t->easy, CURLOPT_SSLKEYTYPE, "PEM") != CURLE_OK) ||
+        (*cert && curl_easy_setopt(t->easy, CURLOPT_SSLCERT, cert) != CURLE_OK) ||
+        (*key && curl_easy_setopt(t->easy, CURLOPT_SSLKEY, key) != CURLE_OK) ||
+        (*socket_path && curl_easy_setopt(t->easy, CURLOPT_UNIX_SOCKET_PATH, socket_path) != CURLE_OK))
+        finish(t, 1);
+}
+
+static void wait_for_io(Pool *p) {
+    int delay = 25;
+    double now = now_seconds();
+    for (Transfer *t = p->head; t; t = t->next) {
+        if (t->done || !t->deadline) continue;
+        double remaining = (t->deadline - now) * 1000;
+        if (remaining < delay) delay = remaining > 0 ? (int)remaining : 0;
+    }
+    curl_multi_poll(p->multi, NULL, 0, delay, NULL);
+}
+
+int req_transfer_ready(void *handle) {
+    Transfer *t = handle;
+    return t->header_ready || t->done;
+}
+
+void req_pool_step(void *handle) {
+    Pool *p = handle;
+    pump(p);
+    for (Transfer *t = p->head; t; t = t->next)
+        if (t->batch && (t->done || t->header_ready)) return;
+    wait_for_io(p);
+}
+
+double req_retry_after(const char *value) {
+    time_t date = curl_getdate(value, NULL);
+    return date == (time_t)-1 ? -1 : difftime(date, time(NULL));
+}
+
 int req_transfer_headers(void *handle) {
     Transfer *t = handle;
+    t->batch = 0;
     while (!t->header_ready && !t->done) {
         pump(t->pool);
-        if (!t->header_ready && !t->done) curl_multi_poll(t->pool->multi, NULL, 0, 25, NULL);
+        if (!t->header_ready && !t->done) wait_for_io(t->pool);
     }
-    return t->error;
+    /* A prefetched body error belongs to the read phase. */
+    return t->header_ready && t->prefetch ? -1 : t->error;
 }
 
 const char *req_transfer_header_data(void *handle) { return ((Transfer *)handle)->headers; }
@@ -926,12 +1080,12 @@ static int64_t read_wire(Transfer *t, unsigned char *buffer, size_t capacity) {
             if (result != CURLE_OK) finish(t, map_error(result, t));
         }
         pump(t->pool);
-        if (t->body_size == t->body_offset && !t->done) curl_multi_poll(t->pool->multi, NULL, 0, 25, NULL);
+        if (t->body_size == t->body_offset && !t->done) wait_for_io(t->pool);
     }
     size_t available = t->body_size - t->body_offset;
     if (available) {
         size_t n = capacity < available ? capacity : available;
-        memcpy(buffer, t->body + t->body_offset, n);
+        if (buffer) memcpy(buffer, t->body + t->body_offset, n);
         t->body_offset += n;
         t->receiving = 0;
         return (int64_t)n;
@@ -974,9 +1128,54 @@ static int retry_raw(Decoder *decoder) {
     return 1;
 }
 
+static int64_t read_decoded(Transfer *t, int index, unsigned char *buffer, size_t capacity);
+
+static int64_t read_modern(Transfer *t, int index, unsigned char *buffer, size_t capacity) {
+    Decoder *d = &t->decoders[index];
+    int br = d->coding == BROTLI;
+    for (;;) {
+        if (!d->flush && d->offset == d->size) {
+            int64_t n = read_decoded(t, index - 1, d->input, sizeof(d->input));
+            if (n < 0) return n;
+            if (!n) return !d->codec || d->ended ? 0 : -14;
+            d->offset = 0;
+            d->size = (size_t)n;
+        }
+        if (br && d->ended) return -14;
+        if (!d->codec) {
+            d->codec = br ? brotli.create(NULL, NULL, NULL) : zstd.create();
+            if (!d->codec) return -4;
+        }
+        size_t before = d->offset, produced;
+        if (br) {
+            const uint8_t *src = d->input + d->offset;
+            size_t in = d->size - d->offset, out = capacity;
+            int result = brotli.decode(d->codec, &in, &src, &out, &buffer, NULL);
+            if (!result) return -14;
+            d->offset = d->size - in;
+            d->ended = result == 1;
+            d->flush = result == 3;
+            produced = capacity - out;
+        } else {
+            ZstdInput input = {d->input, d->size, d->offset};
+            ZstdOutput output = {buffer, capacity, 0};
+            size_t result = zstd.decode(d->codec, &output, &input);
+            if (zstd.is_error(result)) return -14;
+            d->offset = input.pos;
+            d->ended = !result;
+            d->flush = !d->ended && output.pos == capacity;
+            produced = output.pos;
+        }
+        if (produced) return (int64_t)produced;
+        if (d->offset == before && (d->flush || d->offset < d->size)) return -14;
+    }
+}
+
 static int64_t read_decoded(Transfer *t, int index, unsigned char *buffer, size_t capacity) {
     if (index < 0) return read_wire(t, buffer, capacity);
     Decoder *decoder = &t->decoders[index];
+    if (decoder->coding == BROTLI || decoder->coding == ZSTD)
+        return read_modern(t, index, buffer, capacity);
     z_stream *stream = &decoder->stream;
     if (!decoder->initialized) {
         size_t prefix_size = 0;
@@ -990,12 +1189,12 @@ static int64_t read_decoded(Transfer *t, int index, unsigned char *buffer, size_
         unsigned int header = ((unsigned int)decoder->input[0] << 8) | decoder->input[1];
         int wrapped = (decoder->input[0] & 15) == Z_DEFLATED &&
                       (decoder->input[0] >> 4) <= 7 && header % 31 == 0;
-        int window_bits = decoder->gzip ? MAX_WBITS + 16 : (wrapped ? MAX_WBITS : -MAX_WBITS);
+        int window_bits = decoder->coding == GZIP ? MAX_WBITS + 16 : (wrapped ? MAX_WBITS : -MAX_WBITS);
         if (inflateInit2(stream, window_bits) != Z_OK) return -14;
         decoder->initialized = 1;
         stream->next_in = decoder->input;
         stream->avail_in = (uInt)prefix_size;
-        if (!decoder->gzip && wrapped) {
+        if (decoder->coding != GZIP && wrapped) {
             decoder->probing = 1;
             if (!save_probe(decoder, decoder->input, prefix_size)) return -4;
         }
@@ -1008,7 +1207,7 @@ static int64_t read_decoded(Transfer *t, int index, unsigned char *buffer, size_
                 stream->next_in = decoder->input;
                 stream->avail_in = (uInt)n;
             }
-            if (!decoder->gzip || inflateReset2(stream, MAX_WBITS + 16) != Z_OK) return -14;
+            if (decoder->coding != GZIP || inflateReset2(stream, MAX_WBITS + 16) != Z_OK) return -14;
             decoder->ended = 0;
         }
         uInt available = stream->avail_in;
@@ -1047,7 +1246,7 @@ int64_t req_transfer_read(void *handle, unsigned char *buffer, size_t capacity) 
     if (t->pool->closed) return -17;
     if (!t->decoders_ready) {
         t->decoders_ready = 1;
-        int error = configure_decoders(t);
+        int error = t->has_encoding ? configure_decoders(t) : -1;
         if (error >= 0) {
             finish(t, error);
             return -(int64_t)(error + 1);
@@ -1062,6 +1261,23 @@ int64_t req_transfer_read_raw(void *handle, unsigned char *buffer, size_t capaci
     return read_wire(handle, buffer, capacity);
 }
 
+/* Borrow one block until the next transport call. The caller copies the
+   bytes into its own response before driving the pool again. */
+int64_t req_transfer_read_block(void *handle, const unsigned char **data) {
+    Transfer *t = handle;
+    if (t->has_encoding) {
+        if (!t->decoded_block) {
+            t->decoded_block = malloc(CURL_MAX_WRITE_SIZE);
+            if (!t->decoded_block) return -4;
+        }
+        *data = t->decoded_block;
+        return req_transfer_read(t, t->decoded_block, CURL_MAX_WRITE_SIZE);
+    }
+    int64_t count = read_wire(t, NULL, sizeof(t->body));
+    if (count > 0) *data = t->body + (t->body_offset - (size_t)count);
+    return count;
+}
+
 void req_transfer_free(void *handle) {
     Transfer *t = handle;
     if (!t) return;
@@ -1072,10 +1288,15 @@ void req_transfer_free(void *handle) {
     curl_slist_free_all(t->request_headers);
     release_key(t->connection_key);
     for (int i = 0; i < t->decoder_count; i++) {
+        if (t->decoders[i].codec) {
+            if (t->decoders[i].coding == BROTLI) brotli.destroy(t->decoders[i].codec);
+            else zstd.destroy(t->decoders[i].codec);
+        }
         if (t->decoders[i].initialized) inflateEnd(&t->decoders[i].stream);
         clear_probe(&t->decoders[i]);
     }
     free(t->decoders);
+    free(t->decoded_block);
     free(t->upload);
     free(t->headers);
     Pool *p = t->pool;

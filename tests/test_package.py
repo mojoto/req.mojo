@@ -34,8 +34,12 @@ def main():
                 raise RuntimeError(f"Missing JSON {name}")
         # Changing CONDA_PREFIX alone does not change Mojo's configured import path.
         config = configparser.ConfigParser()
-        config.read(Path(os.environ["MODULAR_HOME"]) / "modular.cfg")
-        std = Path(config["mojo-max"]["import_path"]) / "std.mojoc"
+        if os.environ.get("MODULAR_HOME"):
+            config.read(Path(os.environ["MODULAR_HOME"]) / "modular.cfg")
+        if "mojo-max" not in config:
+            config["mojo-max"] = {}
+        import_path = os.environ.get("MODULAR_MOJO_MAX_IMPORT_PATH") or config["mojo-max"]["import_path"]
+        std = Path(import_path) / "std.mojoc"
         shutil.copy2(std, modules)
         config["mojo-max"]["import_path"] = str(modules)
         modular_home = work / "modular"
@@ -45,7 +49,8 @@ def main():
         native = modules.parent / native_name
         shutil.copy2(package / native_name, native)
         shutil.copy2(ROOT / "tests/package.mojo", work / "main.mojo")
-        env = dict(os.environ, CONDA_PREFIX=str(work / "env"), MODULAR_HOME=str(modular_home))
+        env = dict(os.environ, CONDA_PREFIX=str(work / "env"), MODULAR_HOME=str(modular_home),
+                   MODULAR_MOJO_MAX_IMPORT_PATH=str(modules))
         env.pop("REQ_NATIVE_LIB", None)
         env.pop("REQ_EXPECT_LOAD_ERROR", None)
         env.pop("REQ_EXPECT_HTTP2_UNAVAILABLE", None)

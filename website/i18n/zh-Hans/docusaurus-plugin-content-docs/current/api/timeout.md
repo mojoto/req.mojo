@@ -20,7 +20,7 @@ def main() raises:
 
 以秒配置各阶段超时。Timeout() 将 connect/read/write/pool 都设为 5.0；Timeout(seconds) 将四者设为同一个有限正 Float64。
 命名构造器分别设置各阶段，接受 Optional[Float64]，None 只禁用该阶段。零、负数、NaN、无穷值抛出 InvalidRequest。
-这些是阶段超时，不是包含所有重定向和响应处理的总耗时截止时间。
+`total` 可为重试、重定向和响应读取设置统一截止时间，默认值为 None。
 
 ```text
 def __init__(out self)
@@ -34,6 +34,9 @@ def __init__(
     imm read: Optional[Float64] = 5.0,
     imm write: Optional[Float64] = 5.0,
     pool: Optional[Float64] = 5.0,
+    total: Optional[Float64] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
 ) raises HTTPError
 ```
 
@@ -47,7 +50,7 @@ def disabled() -> Self
 
 ## `validate`
 
-修改四个公开字段后重新检查，每个值必须为 None 或有限正 Float64。无返回值，无效值抛出 InvalidRequest。客户端配置和发送时都会检查，修改字段不能绕过校验。
+修改五个超时字段后重新检查，每个值必须为 None 或有限正 Float64。无返回值，无效值抛出 InvalidRequest。客户端配置和发送时都会检查，修改字段不能绕过校验。
 
 ```text
 def validate(self) raises HTTPError
@@ -62,6 +65,7 @@ connect: Optional[Float64]
 read: Optional[Float64]
 write: Optional[Float64]
 pool: Optional[Float64]
+total: Optional[Float64]
 ```
 
 `pool` 限制等待连接或 HTTP/2 流容量的时间，超时抛出 `PoolTimeout`；见 [Limits](./limits.md)。

@@ -57,6 +57,13 @@ def request(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -84,6 +91,13 @@ def get(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -111,6 +125,13 @@ def head(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -143,6 +164,13 @@ def post(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -157,7 +185,7 @@ response.raise_for_status()
 
 ## `put`
 
-发送 PUT，常用于整体替换资源，支持字节、JSON、表单、流式请求体和 multipart 文件。Req 发送你指定的方法和请求体，不实现业务层替换逻辑或自动重试。 HTTP 状态与传输错误行为与 `request()` 一致。
+发送 PUT，常用于整体替换资源，支持字节、JSON、表单、流式请求体和 multipart 文件。重试需显式开启。 HTTP 状态与传输错误行为与 `request()` 一致。
 
 ```text
 def put(
@@ -175,6 +203,13 @@ def put(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -207,6 +242,13 @@ def patch(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -239,6 +281,13 @@ def delete(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -271,6 +320,13 @@ def options(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -306,6 +362,13 @@ def stream(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -322,3 +385,22 @@ with req.stream("GET", "https://example.com") as body:
             break
         print(len(chunk.value()))
 ```
+
+## `download`
+
+```text
+def download(
+    url: String, path: String, *, resume: Bool = False,
+    headers: Headers = Headers(), timeout: Timeout = Timeout(),
+    auth: Auth = Auth.none(), follow_redirects: Bool = False,
+    verify: Bool = True, ca_file: Optional[String] = None,
+    cert: String = "", key: String = "", unix_socket: String = "",
+    proxy: Optional[String] = None, trust_env: Bool = False,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
+) raises HTTPError -> Int
+```
+
+用法见[重试、批量请求与传输](../transfers.md)。

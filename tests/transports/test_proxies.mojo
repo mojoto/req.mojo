@@ -24,7 +24,7 @@ def test_http_proxy_authentication_and_origin_headers() raises:
     )
     for proxy in [
         "",
-        "socks5://localhost:9000",
+        "socks4://localhost:9000",
         "http://",
         "http://localhost/path",
         "http://localhost#fragment",

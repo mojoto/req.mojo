@@ -228,6 +228,9 @@ next_request: Optional[Request]
 cookies: CookieJar
 
 def elapsed(self) raises HTTPError -> Float64
+def timings(self) raises HTTPError -> Timings
+def iter_sse(mut self) raises HTTPError -> _SSEIterator[origin_of(self)]
+def iter_json_lines(mut self, *, skip_empty: Bool = True) raises HTTPError -> _JSONLines[origin_of(self)]
 ```
 
 `history` retains intermediate redirect responses in order and supports `len()`,
@@ -241,3 +244,5 @@ than the client's accumulated jar.
 `elapsed()` returns seconds from sending until fully reading or closing. It
 raises `StreamNotRead` before completion or for an unbound manually constructed
 response. Response contexts expose these fields and methods too.
+
+See [Retries, batches and transfers](../transfers.md).

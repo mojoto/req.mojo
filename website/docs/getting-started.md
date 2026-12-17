@@ -17,12 +17,15 @@ pixi workspace channel add --prepend https://repo.prefix.dev/modular-community
 pixi add req
 ```
 
-Req uses Mojo **1.1.0**. Pixi installs the matching compiler, libcurl,
+Req 0.3.0 supports Mojo **1.1.0** and **1.2.0**. The command above installs
+the version available on the channel. Pixi installs the matching compiler, libcurl,
 and zlib, together with Req's precompiled module, CPU JSON modules, and native
 shared library. Req loads the native transport from the active Pixi environment
 automatically; no C build or extra linker flags are needed.
 
 Supported platforms are Linux x86-64, Linux ARM64, and macOS ARM64.
+Precompiled modules require an exact match with the compiler version.
+See [development](./development.md) for building either version from source.
 
 ## Send a request
 

@@ -14,6 +14,9 @@ def __init__(
     out self, *,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -96,3 +99,5 @@ Response.from_byte_stream(
 
 ByteStream 副本共享消费与关闭状态，EOF 和错误都会关闭底层流。
 自定义流自行定义解码语义。
+
+用法见[重试、批量请求与传输](../transfers.md)。

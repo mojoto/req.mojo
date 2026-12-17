@@ -65,6 +65,13 @@ def request(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -92,6 +99,13 @@ def get(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -119,6 +133,13 @@ def head(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -151,6 +172,13 @@ def post(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -165,7 +193,7 @@ response.raise_for_status()
 
 ## `put`
 
-Send a PUT request, commonly used to replace a resource. Accepts bytes, JSON, forms, streaming bodies, and multipart files. Req sends exactly your selected method/body and does not implement an application-level replacement or retry policy. HTTP and transport failure behavior is the same as `request()`.
+Send a PUT request, commonly used to replace a resource. Accepts bytes, JSON, forms, streaming bodies, and multipart files. Retries require an explicit policy. HTTP and transport failure behavior is the same as `request()`.
 
 ```text
 def put(
@@ -183,6 +211,13 @@ def put(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -215,6 +250,13 @@ def patch(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -247,6 +289,13 @@ def delete(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -279,6 +328,13 @@ def options(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -317,6 +373,13 @@ def stream(
     follow_redirects: Bool = False,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -333,3 +396,22 @@ with req.stream("GET", "https://example.com") as body:
             break
         print(len(chunk.value()))
 ```
+
+## `download`
+
+```text
+def download(
+    url: String, path: String, *, resume: Bool = False,
+    headers: Headers = Headers(), timeout: Timeout = Timeout(),
+    auth: Auth = Auth.none(), follow_redirects: Bool = False,
+    verify: Bool = True, ca_file: Optional[String] = None,
+    cert: String = "", key: String = "", unix_socket: String = "",
+    proxy: Optional[String] = None, trust_env: Bool = False,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
+) raises HTTPError -> Int
+```
+
+See [Retries, batches and transfers](../transfers.md).

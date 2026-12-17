@@ -93,8 +93,7 @@ disables inherited authentication on an individual client request. An explicit
 Authorization header takes precedence over generated authentication.
 
 `Timeout(seconds)` sets all four phases. Values must be finite and positive;
-`None` disables a phase and `Timeout.disabled()` disables all four. These are
-phase timeouts, rather than one overall request deadline.
+`None` disables a phase and `Timeout.disabled()` disables all four. Set `total` for a shared [request deadline](./transfers.md).
 
 ## Read a response
 

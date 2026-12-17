@@ -9,6 +9,8 @@ from email.parser import BytesParser
 import json
 import socket
 import ssl
+import socketserver
+import struct
 import subprocess
 import tempfile
 import threading
@@ -84,7 +86,47 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(json.dumps({"size": size, "sha256": digest.hexdigest(), "headers": dict(self.headers)}).encode())
             return
         body = b"".join(self.request_chunks())
-        if path.path == "/multipart":
+        if path.path == "/barrier":
+            try:
+                self.server.barrier.wait(timeout=2)
+                self.respond(query["id"][0].encode())
+            except threading.BrokenBarrierError:
+                self.respond(b"not parallel", 500)
+        elif path.path == "/drip":
+            self.send_response(200)
+            self.send_header("Content-Length", "40")
+            self.end_headers()
+            for _ in range(40):
+                self.wfile.write(b"x")
+                time.sleep(0.02)
+        elif path.path in ("/br", "/zstd"):
+            # Frozen independent encodings of b"streamed data " * 3000.
+            data = bytes.fromhex("1b0fa4f8a541c2c8e81421afd5034149507937017201" if path.path == "/br"
+                                 else "28b52ffd6010a3b500007073747265616d65642064617461200100ffa3d0a712")
+            self.respond(data[:-1] if query.get("cut") else data,
+                         headers=[("Content-Encoding", path.path[1:])])
+        elif path.path == "/sse":
+            self.respond(b"\xef\xbb\xbf: hi\r\nid: 7\rretry: 100\nevent: update\n"
+                         b"data: first\ndata: second\n\ndata: {}\n\ndata: incomplete")
+        elif path.path == "/range":
+            data = b"0123456789" * 2000
+            etag = '"version-1"'
+            headers = [("ETag", etag)]
+            if self.headers.get("Range") and self.headers.get("If-Range") == etag:
+                start = int(self.headers["Range"][6:-1])
+                position = start + 1 if query.get("wrong") else start
+                headers.append(("Content-Range", f"bytes {position}-{len(data)-1}/{len(data)}"))
+                self.respond(data[start:], 206, headers)
+            elif query.get("partial"):
+                self.send_response(200)
+                self.send_header("ETag", etag)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data[:5500])
+                self.close_connection = True
+            else:
+                self.respond(data, headers=headers)
+        elif path.path == "/multipart":
             prefix = f"Content-Type: {self.headers['Content-Type']}\r\nMIME-Version: 1.0\r\n\r\n".encode()
             message = BytesParser(policy=policy.default).parsebytes(prefix + body)
             parts = []
@@ -291,6 +333,26 @@ class Server(ThreadingHTTPServer):
         pass
 
 
+class SocksHandler(socketserver.StreamRequestHandler):
+    def handle(self):
+        version, count = self.rfile.read(2)
+        assert version == 5 and 0 in self.rfile.read(count)
+        self.wfile.write(b"\x05\x00")
+        version, command, _, kind = self.rfile.read(4)
+        assert version == 5 and command == 1
+        if kind == 3:
+            host = self.rfile.read(self.rfile.read(1)[0]).decode()
+            assert host == "socks.test"
+        else:
+            assert kind == 1 and self.rfile.read(4) == socket.inet_aton("127.0.0.1")
+        port = struct.unpack("!H", self.rfile.read(2))[0]
+        assert port == self.server.target
+        self.wfile.write(b"\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x00")
+        while self.rfile.readline() not in (b"\r\n", b""):
+            pass
+        self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nsocks")
+
+
 class Fixtures:
     def __enter__(self):
         self.directory = tempfile.TemporaryDirectory(prefix="req-tests-")
@@ -318,6 +380,19 @@ class Fixtures:
         h2_context.set_alpn_protocols(["h2", "http/1.1"])
         for server in self.servers[5:]:
             server.socket = h2_context.wrap_socket(server.socket, server_side=True)
+        self.servers[0].barrier = threading.Barrier(2)
+        mtls = Server(("127.0.0.1", 0), Handler)
+        mutual = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        mutual.load_cert_chain(cert, key)
+        mutual.load_verify_locations(cert)
+        mutual.verify_mode = ssl.CERT_REQUIRED
+        mtls.socket = mutual.wrap_socket(mtls.socket, server_side=True)
+        unix = socketserver.ThreadingUnixStreamServer(str(root / "http.sock"), Handler)
+        unix.daemon_threads = True
+        socks = socketserver.ThreadingTCPServer(("127.0.0.1", 0), SocksHandler)
+        socks.daemon_threads = True
+        socks.target = self.servers[0].server_port
+        self.servers.extend([mtls, unix, socks])
         self.blackhole = socket.socket()
         self.blackhole.bind(("127.0.0.1", 0))
         self.blackhole.listen()
@@ -356,6 +431,11 @@ class Fixtures:
             "REQ_TEST_HTTP2_LIMITED_URL": f"https://localhost:{self.servers[6].server_port}",
             "REQ_TEST_BLACKHOLE_URL": f"https://127.0.0.1:{self.blackhole.getsockname()[1]}",
             "REQ_TEST_CA_FILE": str(cert),
+            "REQ_TEST_KEY": str(key),
+            "REQ_TEST_MTLS": f"https://localhost:{mtls.server_port}",
+            "REQ_TEST_SOCKS": f"127.0.0.1:{socks.server_address[1]}",
+            "REQ_TEST_UNIX": str(root / "http.sock"),
+            "REQ_TEST_DOWNLOAD": str(root / "result.bin"),
             "REQ_TEST_UPLOAD_FILE": str(upload),
             "REQ_TEST_EMPTY_FILE": str(empty),
             "REQ_TEST_CHANGED_FILE": str(changed),

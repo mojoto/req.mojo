@@ -35,7 +35,7 @@ HTTP 4xx/5xx 默认是正常响应，调用 `raise_for_status()` 才抛错。传
 | `ClientClosed`、`StreamClosed` | 操作已关闭的客户端或流。 |
 | `StreamNotRead`、`StreamConsumed` | 缓冲前或分块消费后尝试访问整个响应体。 |
 
-Req 没有可配置的应用层重试策略。应用层重试时，应考虑请求操作和请求体是否能安全再次发送。
+可通过 [Retry](./transfers.md) 为请求体可重放的幂等请求开启有限次重试。
 原生后端可以进行协议层恢复，例如处理 HTTP/2 REFUSED_STREAM。
 
 ## API 详情

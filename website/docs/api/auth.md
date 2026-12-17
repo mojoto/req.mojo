@@ -77,3 +77,11 @@ def apply(self, mut headers: Headers) raises HTTPError
 var fields = req.Headers()
 req.Auth.bearer("your-token").apply(fields)
 ```
+
+## `Auth.custom`
+
+```text
+def custom(sign: RequestHook, *, refresh: Optional[RequestHook] = None) -> Auth
+```
+
+See [Retries, batches and transfers](../transfers.md).

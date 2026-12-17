@@ -1,7 +1,9 @@
-MOJO ?= pixi run mojo
+PIXI_ENV ?= $(or $(PIXI_ENVIRONMENT_NAME),default)
+PIXI_RUN = pixi run -e $(PIXI_ENV)
+MOJO ?= $(PIXI_RUN) mojo
 MOJO_FLAGS ?= --Werror -I .
-PYTHON ?= pixi run python
-CFLAGS ?= -O2 -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror
+PYTHON ?= $(PIXI_RUN) python
+CFLAGS ?= -O2 -std=c11 -D_POSIX_C_SOURCE=200809L -D_DARWIN_C_SOURCE -Wall -Wextra -Werror
 NATIVE_EXT := $(if $(filter Darwin,$(shell uname -s)),dylib,so)
 NATIVE_FLAGS := $(if $(filter Darwin,$(shell uname -s)),-dynamiclib,-shared)
 
@@ -10,7 +12,7 @@ DOCS_DIR := website
 .PHONY: install install-hooks native test-native test-deps test test-package test-docs build format clean doc-install doc-start doc-build doc-serve doc-clean
 
 install:
-	pixi install
+	pixi install -e $(PIXI_ENV)
 	$(MOJO) --version
 
 install-hooks:
@@ -25,7 +27,7 @@ install-hooks:
 
 native: build/libreq_curl.$(NATIVE_EXT)
 
-build/libreq_curl.$(NATIVE_EXT): req/_transports/_curl.c
+build/libreq_curl.$(NATIVE_EXT): req/_transports/_curl.c req/_transports/_codecs.h req/_transports/_download.h
 	mkdir -p build
 	$(CC) $(CFLAGS) -pthread -fPIC $(NATIVE_FLAGS) $< -lcurl -lz -o $@
 
@@ -38,6 +40,8 @@ test-native: native
 	build/connection-endpoints
 	$(CC) $(CFLAGS) -pthread tests/native/global_init.c -lcurl -lz -o build/global-init
 	build/global-init
+	$(CC) $(CFLAGS) -pthread tests/native/response_blocks.c -lcurl -lz -o build/response-blocks
+	build/response-blocks
 
 test: test-native
 	REQ_MOJO="$(MOJO)" REQ_MOJO_FLAGS="$(MOJO_FLAGS)" $(PYTHON) tests/run_tests.py $(TEST_ARGS)

@@ -1,13 +1,39 @@
 """Replay-aware request bodies with bounded native file reads."""
 
 from std.ffi import OwnedDLHandle, c_int
-from std.memory import ArcPointer
+from std.memory import ArcPointer, Pointer
+from ._streams import SyncByteStream, ByteStream
 from ._types import Bytes
 from ._exceptions import HTTPError, ErrorKind
 from ._transports._library import _load_library, _symbol
 
 
+# The native part only borrows the address. _NativeBody retains each stream,
+# including when the part is copied into a multipart upload.
+def _pull_upload(address: Int, target: Int, capacity: Int) abi("C") -> Int:
+    var source = Pointer[ByteStream, MutUntrackedOrigin](
+        unsafe_from_address=address
+    )
+    try:
+        var chunk = source[].read_chunk(capacity)
+        if not chunk:
+            return 0
+        var size = len(chunk.value())
+        if not size:
+            source[].close()
+            return -5
+        var dest = Pointer[UInt8, MutUntrackedOrigin](
+            unsafe_from_address=target
+        )
+        for i in range(size):
+            dest[unsafe_offset=i] = chunk.value()[i]
+        return size
+    except error:
+        return -(error.kind._code + 1)
+
+
 struct _NativeBody(Movable):
+    var streams: List[ArcPointer[ByteStream]]
     var library: OwnedDLHandle
     var handle: Int
     var free: def(Int) thin abi("C") -> NoneType
@@ -18,6 +44,7 @@ struct _NativeBody(Movable):
     def __init__(
         out self, known_length: Bool, replayable: Bool
     ) raises HTTPError:
+        self.streams = List[ArcPointer[ByteStream]]()
         self.library = _load_library()
         self.free = _symbol[type_of(self.free)](self.library, "req_body_free")
         self.add_bytes = _symbol[type_of(self.add_bytes)](
@@ -80,6 +107,41 @@ struct RequestBody(ImplicitlyCopyable):
         return body
 
     @staticmethod
+    def from_stream[T: SyncByteStream](var source: T) raises HTTPError -> Self:
+        return Self.from_stream(ByteStream(source^))
+
+    @staticmethod
+    def from_stream(var source: ByteStream) raises HTTPError -> Self:
+        var body = Self(known_length=False, replayable=False)
+        var stream = ArcPointer(source^)
+        var attach = _symbol[
+            def(
+                Int, Int, def(Int, Int, Int) thin abi("C") -> Int
+            ) thin abi("C") -> c_int
+        ](body._source.value()[].library, "req_body_stream")
+        _check_body(
+            attach(body._handle(), Int(Pointer(to=stream[])), _pull_upload)
+        )
+        body._source.value()[].streams.append(stream^)
+        return body
+
+    def _check_source_pool(self, pool: Int) raises HTTPError:
+        _ = self._handle()
+        for stream in self._source.value()[].streams:
+            if stream[]._pool_handle == pool:
+                raise HTTPError(
+                    ErrorKind.InvalidRequest,
+                    "Forwarded response requires an independent client",
+                )
+
+    def is_replayable(self) raises HTTPError -> Bool:
+        var handle = self._handle()
+        var check = _symbol[def(Int) thin abi("C") -> c_int](
+            self._source.value()[].library, "req_body_replayable"
+        )
+        return Bool(check(handle))
+
+    @staticmethod
     def from_chunks(
         chunks: List[Bytes],
         *,
@@ -118,3 +180,5 @@ struct RequestBody(ImplicitlyCopyable):
     def _append(self, other: Self) raises HTTPError:
         var handle = self._handle()
         _check_body(self._source.value()[].append(handle, other._handle()))
+        for stream in other._source.value()[].streams:
+            self._source.value()[].streams.append(stream.copy())

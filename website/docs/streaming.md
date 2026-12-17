@@ -24,7 +24,7 @@ def main() raises:
 ```
 
 `read_chunk(max_bytes=65536)` returns `Optional[Bytes]`, with `None` at EOF.
-The size must be positive. gzip/deflate decoding is incremental; returned
+The size must be positive. gzip/deflate/Brotli/Zstandard decoding is incremental; returned
 chunks contain decoded bytes. This example counts bytes; process or write each
 chunk inside the loop for a download.
 
@@ -61,7 +61,7 @@ These methods work on Response and its context:
 
 | Method | Yields |
 | --- | --- |
-| `iter_bytes(chunk_size=65536)` | Decoded byte chunks, including incremental gzip/deflate decoding. |
+| `iter_bytes(chunk_size=65536)` | Decoded byte chunks, including incremental gzip/deflate/Brotli/Zstandard decoding. |
 | `iter_raw(chunk_size=65536)` | Content-encoded bytes with HTTP transfer framing removed. |
 | `iter_text(chunk_size=65536, encoding=None)` | Incremental text; chunk size counts Unicode characters. |
 | `iter_lines(encoding=None)` | Lines without newline delimiters, recognizing CR, LF, and CRLF. |
@@ -83,3 +83,5 @@ def main() raises:
         for line in response.iter_lines():
             print(line)
 ```
+
+See [Retries, batches and transfers](./transfers.md).

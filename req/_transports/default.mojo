@@ -4,6 +4,7 @@ from std.ffi import c_int, c_size_t
 from std.memory import Pointer, ArcPointer
 from .._exceptions import HTTPError, ErrorKind
 from .._types import Bytes
+from .._control import _Control, _report, Timings
 from .._config import Timeout, Limits
 from .._body import RequestBody
 from ._library import NativePool, Pool
@@ -33,6 +34,8 @@ struct CurlStream(SyncByteStream):
     var handle: Int
     var owns_pool: Pool
     var _pool: Pool
+    var _control: Optional[ArcPointer[_Control]]
+    var times: Timings
     var _upload_body: Optional[RequestBody]
 
     def __init__(
@@ -50,8 +53,15 @@ struct CurlStream(SyncByteStream):
         var proxy: String = String(),
         var no_proxy: String = String(),
         var ca_path: String = String(),
+        var cert: String = String(),
+        var key: String = String(),
+        var unix_socket: String = String(),
+        wait: Bool = True,
+        prefetch: Bool = False,
     ) raises HTTPError:
         self.owns_pool = None
+        self._control = None
+        self.times = Timings(0, 0, 0, 0, 0, 0)
         self._pool = pool
         self._upload_body = body
         # The native constructor copies the upload before returning.
@@ -95,6 +105,28 @@ struct CurlStream(SyncByteStream):
             raise HTTPError(
                 ErrorKind.ConnectError, "Cannot initialize HTTP request"
             )
+        var control = 0
+        if timeout.cancel or timeout.progress:
+            self._control = ArcPointer(
+                _Control(None, timeout.cancel, timeout.progress)
+            )
+            control = Int(Pointer(to=self._control.value()[]))
+        pool.value()[].configure(
+            self.handle,
+            _seconds(timeout.total),
+            control,
+            _report,
+            cert.as_c_string_span().ptr().unsafe_origin_cast[ImmutAnyOrigin](),
+            key.as_c_string_span().ptr().unsafe_origin_cast[ImmutAnyOrigin](),
+            unix_socket.as_c_string_span()
+            .ptr()
+            .unsafe_origin_cast[ImmutAnyOrigin](),
+            c_int(prefetch),
+        )
+        if wait:
+            self.wait_headers(method, url)
+
+    def wait_headers(mut self, method: String, url: String) raises HTTPError:
         var error = Int(self._pool.value()[].transfer_headers(self.handle))
         if error >= 0:
             self.close()
@@ -169,8 +201,42 @@ struct CurlStream(SyncByteStream):
             self.close()
         return count
 
+    def _append_block(
+        mut self, mut content: Bytes, remaining: Optional[Int]
+    ) raises HTTPError -> Int:
+        var address = 0
+        var count = self._pool.value()[].read_block(
+            self.handle, Pointer(to=address).unsafe_origin_cast[MutAnyOrigin]()
+        )
+        if count < 0:
+            raise HTTPError(ErrorKind(-count - 1), "HTTP response read failed")
+        if count:
+            if remaining and count > remaining.value():
+                raise HTTPError(
+                    ErrorKind.ResponseTooLarge, "Response byte limit exceeded"
+                )
+            # Copy the borrowed block before another call can drive the pool.
+            var pointer = Pointer[UInt8, ImmutAnyOrigin](
+                unsafe_from_address=address
+            )
+            content.extend(Span(unsafe_ptr=pointer, length=count))
+        return count
+
     def close(mut self):
         if self.handle:
+            var times = Array[Float64, 5](fill=0)
+            self._pool.value()[].timings(
+                self.handle,
+                Pointer(to=times[0]).unsafe_origin_cast[MutAnyOrigin](),
+            )
+            self.times = Timings(
+                times[0],
+                max(0.0, times[1] - times[0]),
+                max(0.0, times[2] - times[1]),
+                times[3],
+                max(0.0, times[4] - times[3]),
+                times[4],
+            )
             self._pool.value()[].free(self.handle)
         self.handle = 0
         if self.owns_pool:

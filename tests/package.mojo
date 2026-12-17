@@ -66,6 +66,21 @@ def main() raises:
         raise Error("Expected a native library loading error")
 
     var url = getenv("REQ_TEST_URL")
+    var batch_client = req.Client(
+        base_url=url,
+        timeout=req.Timeout(total=5.0),
+        retry=req.Retry(max_retries=1),
+        max_response_bytes=100000,
+    )
+    var batch = batch_client.get_many(["/empty", "/sse"])
+    assert_equal(batch[0].unwrap().status_code, 204)
+    var events = batch[1].unwrap()
+    var first = events.iter_sse()
+    assert_equal(first.next_chunk().value().event, "update")
+    assert_equal(
+        batch_client.download("/range", getenv("REQ_TEST_DOWNLOAD")), 20000
+    )
+    assert_true(batch_client.get("/empty").timings().total >= 0.0)
     for path in ["/lf-headers", "/mixed-newlines"]:
         assert_equal(
             req.get(url + path, timeout=req.Timeout(0.2)).text(), "hello"

@@ -18,7 +18,8 @@ def main() raises:
         print(response.status_code)
 ```
 
-HTTP and HTTPS proxy URLs are supported, including credentials in the URL.
+Use `socks5://` for client-side DNS and `socks5h://` for proxy-side DNS.
+HTTP and HTTPS proxies accept credentials in the URL. For these proxies,
 HTTPS targets use CONNECT. Certificate verification applies to both the proxy
 and the target. An explicit `proxy` takes precedence over environment routing
 and bypasses `NO_PROXY`; do not log proxy URLs containing credentials.
@@ -31,3 +32,5 @@ With `Client(trust_env=True)`, Req reads `HTTP_PROXY`, `HTTPS_PROXY`,
 `SSL_CERT_FILE` and `SSL_CERT_DIR` when no explicit `ca_file` is supplied.
 
 Module-level helpers accept `proxy` and `trust_env` too.
+
+See [Retries, batches and transfers](./transfers.md).

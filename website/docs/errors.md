@@ -38,8 +38,7 @@ does not guarantee that a streamed body can be read completely.
 | `ClientClosed`, `StreamClosed` | Operation on a closed client or stream. |
 | `StreamNotRead`, `StreamConsumed` | Whole-body access before buffering or after chunk consumption. |
 
-Req exposes no configurable application retry policy. If your application
-retries, consider whether the operation and request body can safely be sent again.
+Use [Retry](./transfers.md) to enable bounded retries for replayable, idempotent requests.
 The native backend can perform protocol-level recovery, such as HTTP/2 REFUSED_STREAM.
 
 ## API details

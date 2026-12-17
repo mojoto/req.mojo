@@ -1,6 +1,6 @@
 """Load the packaged native bridge and retain it for active requests."""
 
-from std.ffi import OwnedDLHandle, RTLD, c_int, c_size_t
+from std.ffi import c_char, OwnedDLHandle, RTLD, c_int, c_size_t
 from std.memory import ArcPointer, Pointer
 from std.os import getenv
 from std.sys import CompilationTarget
@@ -10,9 +10,9 @@ from .._exceptions import HTTPError, ErrorKind
 
 comptime _TransferNew = def(
     Int,
-    Pointer[Int8, ImmutAnyOrigin],
-    Pointer[Int8, ImmutAnyOrigin],
-    Pointer[Int8, ImmutAnyOrigin],
+    Pointer[c_char, ImmutAnyOrigin],
+    Pointer[c_char, ImmutAnyOrigin],
+    Pointer[c_char, ImmutAnyOrigin],
     Pointer[UInt8, ImmutAnyOrigin],
     c_size_t,
     c_int,
@@ -20,12 +20,12 @@ comptime _TransferNew = def(
     Float64,
     Float64,
     c_int,
-    Pointer[Int8, ImmutAnyOrigin],
+    Pointer[c_char, ImmutAnyOrigin],
     Int,
     Float64,
-    Pointer[Int8, ImmutAnyOrigin],
-    Pointer[Int8, ImmutAnyOrigin],
-    Pointer[Int8, ImmutAnyOrigin],
+    Pointer[c_char, ImmutAnyOrigin],
+    Pointer[c_char, ImmutAnyOrigin],
+    Pointer[c_char, ImmutAnyOrigin],
 ) thin abi("C") -> Int
 
 
@@ -86,8 +86,24 @@ struct NativePool(Movable):
     var header_size: def(Int) thin abi("C") -> Int
     var read: def(Int, Int, Int) thin abi("C") -> Int
     var read_raw: def(Int, Int, Int) thin abi("C") -> Int
+    var read_block: def(Int, Pointer[Int, MutAnyOrigin]) thin abi("C") -> Int
     var free: def(Int) thin abi("C") -> NoneType
     var transfer_new: _TransferNew
+    var configure: def(
+        Int,
+        Float64,
+        Int,
+        def(Int, Int, Int, Int, Int) thin abi("C") -> c_int,
+        Pointer[c_char, ImmutAnyOrigin],
+        Pointer[c_char, ImmutAnyOrigin],
+        Pointer[c_char, ImmutAnyOrigin],
+        c_int,
+    ) thin abi("C") -> NoneType
+    var timings: def(Int, Pointer[Float64, MutAnyOrigin]) thin abi(
+        "C"
+    ) -> NoneType
+    var step: def(Int) thin abi("C") -> NoneType
+    var ready: def(Int) thin abi("C") -> c_int
 
     def __init__(
         out self,
@@ -139,8 +155,21 @@ struct NativePool(Movable):
         self.read_raw = _symbol[type_of(self.read_raw)](
             self.library, "req_transfer_read_raw"
         )
+        self.read_block = _symbol[type_of(self.read_block)](
+            self.library, "req_transfer_read_block"
+        )
         self.free = _symbol[type_of(self.free)](
             self.library, "req_transfer_free"
+        )
+        self.configure = _symbol[type_of(self.configure)](
+            self.library, "req_transfer_configure"
+        )
+        self.timings = _symbol[type_of(self.timings)](
+            self.library, "req_transfer_timings"
+        )
+        self.step = _symbol[type_of(self.step)](self.library, "req_pool_step")
+        self.ready = _symbol[type_of(self.ready)](
+            self.library, "req_transfer_ready"
         )
         self.transfer_new = _symbol[_TransferNew](
             self.library, "req_transfer_new"

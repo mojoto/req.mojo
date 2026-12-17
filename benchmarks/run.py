@@ -171,7 +171,7 @@ def main():
     for name in ['run.py', 'client.mojo', 'threads.c', 'server.go']:
         shutil.copy2(ROOT / 'benchmarks' / name, output / name)
     cc = os.environ.get('CC', 'cc')
-    flags = ['-O2', '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-Werror', '-pthread']
+    flags = ['-O2', '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-D_DARWIN_C_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread']
     run([cc, *flags, '-c', str(output / 'threads.c'), '-o', str(output / 'threads.o')])
     native_libraries = {}
     for variant in ['baseline', 'current']:
@@ -201,7 +201,7 @@ def main():
         'go': run(['go', 'version'], capture_output=True, text=True).stdout.strip(),
         'c_flags': flags, 'mojo_flags': ['--Werror', '-O3'], 'seed': 20261010,
         'settings': {'rounds': args.rounds, 'seconds': args.seconds, 'sizes': args.sizes, 'concurrency': args.concurrency, 'headers': args.headers, 'upload_size': args.upload_size, 'vary_url': args.vary_url},
-        'source_sha256': {str(p.relative_to(output)): digest(p) for p in output.rglob('*') if p.is_file() and p.suffix in ('.mojo', '.c', '.go', '.py')},
+        'source_sha256': {str(p.relative_to(output)): digest(p) for p in output.rglob('*') if p.is_file() and p.suffix in ('.mojo', '.c', '.h', '.go', '.py')},
         'binary_sha256': {name: digest(output / name) for name in ['baseline-client', 'current-client', 'server']},
         'native_sha256': {variant: digest(Path(path)) for variant, path in native_libraries.items()},
     }
@@ -227,7 +227,14 @@ def main():
                                 env.pop('REQ_NATIVE_LIB', None)
                                 if variant in native_libraries:
                                     env['REQ_NATIVE_LIB'] = native_libraries[variant]
-                                result = run([str(output / (variant + '-client'))], env=env, capture_output=True, text=True, timeout=args.seconds + 60)
+                                try:
+                                    result = run([str(output / (variant + '-client'))], env=env, capture_output=True, text=True, timeout=args.seconds + 60)
+                                except subprocess.CalledProcessError as failure:
+                                    (output / "failed-trial.log").write_text(
+                                        f"{variant} bytes={size} concurrency={concurrency} round={repeat + 1}\n"
+                                        + failure.stdout + "\n" + failure.stderr
+                                    )
+                                    raise
                                 row = json.loads(result.stdout)
                                 if row['errors'] or row['requests'] <= 0 or row['client_cpu_us'] <= 0 or row['peak_inflight'] != concurrency or not row['connections_reused'] or not row['latency_ns']:
                                     raise RuntimeError(f'Invalid trial: {variant}, bytes={size}, concurrency={concurrency}')

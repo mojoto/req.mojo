@@ -10,6 +10,8 @@ title: RequestBody 与 UploadFile
 不能与 `content`、`data`、`json`、`files` 同时使用。
 
 ```text
+RequestBody.from_stream[T: SyncByteStream](var source: T) raises HTTPError -> RequestBody
+def is_replayable(self) raises HTTPError -> Bool
 RequestBody.from_file(path: String) raises HTTPError -> RequestBody
 RequestBody.from_bytes(content: Bytes) raises HTTPError -> RequestBody
 RequestBody.from_chunks(
@@ -91,3 +93,5 @@ def main() raises:
 
 307/308 重定向保留请求体，要求可重放数据源；重放已消费的一次性请求体会抛出 `StreamConsumed`。
 改为 GET 的重定向会移除请求体。上传支持 HTTP/1.1 和 HTTP/2。
+
+用法见[重试、批量请求与传输](../transfers.md)。

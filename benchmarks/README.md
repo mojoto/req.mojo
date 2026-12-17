@@ -12,7 +12,7 @@ pixi run python benchmarks/run.py --baseline HEAD --sizes 128 65536
 To check for regressions against a release:
 
 ```sh
-pixi run python benchmarks/run.py --baseline v0.1.0 --max-regression-percent 5
+pixi run python benchmarks/run.py --baseline v0.2.0 --max-regression-percent 5
 ```
 
 This exits with a failure if throughput loss or client CPU/request increase
@@ -60,6 +60,40 @@ bytes and connection reuse. POST inputs are preallocated; the server checks
 the method, length and every uploaded byte. Each trial must have zero errors
 and reach its requested peak concurrency.
 
+## Req 0.3.0 compared with 0.2.0
+
+The buffered path reads directly from the native block, accepts the first
+block with the headers and skips decoder setup for unencoded responses.
+Header parsing uses slices of a single UTF-8 buffer. Each pool can reuse one
+reset libcurl handle after a successful transfer. Streaming reads retain
+their on-demand behavior.
+
+Measured on 2026-12-17 with Mojo 1.1.0, macOS 27.0.1 on Apple M4 Pro,
+and Go 1.26.3. The baseline was `v0.2.0` (`88617b3`). Reproduce with
+
+```sh
+pixi run python benchmarks/run.py --baseline v0.2.0 --sizes 128 65536 \
+  --concurrency 1 8 --rounds 7 --seconds 3 --max-regression-percent 5
+```
+
+| Response | Workers | req/s, 0.2.0 → 0.3.0 | Client CPU µs/req | P99 µs |
+| --- | ---: | ---: | ---: | ---: |
+| 128 B | 1 | 18,737 → 19,360 | 28.05 → 26.28 | 109 → 118 |
+| 128 B | 8 | 74,430 → 76,694 | 47.01 → 43.73 | 210 → 202 |
+| 64 KiB | 1 | 12,107 → 12,588 | 50.28 → 46.42 | 174 → 165 |
+| 64 KiB | 8 | 41,960 → 41,520 | 79.20 → 75.76 | 345 → 357 |
+
+The final run validated 6,200,467 requests across 56 trials with zero errors
+and passed the 5% throughput and CPU guard. CPU per request fell by 4.3–7.7%.
+Throughput ranged from −1.0% to +4.0%. P99 increased in two scenarios.
+An earlier candidate failed the single-worker guard. Desktop load varied
+between runs, so the results cannot isolate the impact of a single change.
+These figures cover HTTP/1.1 loopback GET with persistent clients. They do
+not measure Mojo 1.2, TLS, remote servers, or batched requests.
+
+The local run directory is `build/performance/req030-final/`. A failed client
+process now leaves its output and trial parameters in `failed-trial.log`.
+
 ## Recorded results before the performance optimization
 
 Measured on **2026-10-10 13:18–13:38 CST (UTC+8)**, using the frozen implementation identified in the raw-data directory below:
@@ -70,7 +104,7 @@ Measured on **2026-10-10 13:18–13:38 CST (UTC+8)**, using the frozen implement
 | OS / architecture | macOS 27.0.1 / arm64 |
 | Mojo | 1.1.0 (`8189361e`) |
 | Go server | 1.26.3, standard library |
-| Build | Mojo `--Werror -O3`; C `-O2 -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror` |
+| Build | Mojo `--Werror -O3`; C `-O2 -std=c11 -D_POSIX_C_SOURCE=200809L -D_DARWIN_C_SOURCE -Wall -Wextra -Werror` |
 | Protocol | HTTP/1.1, loopback, keep-alive |
 | Trials | Five rounds × two seconds per variant/scenario |
 | Host load | Active desktop with CPU-intensive background processes, including system security scans |

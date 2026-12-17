@@ -7,6 +7,9 @@ from ._exceptions import HTTPError, ErrorKind
 
 
 trait SyncByteStream(Deinitable, Movable):
+    def _source_pool(self) -> Int:
+        return 0
+
     def read_chunk(
         mut self, max_bytes: Int
     ) raises HTTPError -> Optional[Bytes]:
@@ -66,8 +69,10 @@ struct _StreamState(Movable):
 
 struct ByteStream(ImplicitlyCopyable):
     var _state: ArcPointer[_StreamState]
+    var _pool_handle: Int
 
     def __init__[T: SyncByteStream](out self, var source: T):
+        self._pool_handle = source._source_pool()
         self._state = ArcPointer(_StreamState(source^))
 
     def read_chunk(

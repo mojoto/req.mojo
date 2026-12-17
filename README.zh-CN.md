@@ -32,7 +32,8 @@ pixi workspace channel add --prepend https://repo.prefix.dev/modular-community
 pixi add req
 ```
 
-Req 使用 Mojo **1.1.0**。Pixi 会安装匹配的编译器、libcurl 和 zlib，
+Req 0.3.0 支持 Mojo **1.1.0** 和 **1.2.0**。上述命令安装频道中可用的版本。
+Pixi 会安装匹配的编译器、libcurl 和 zlib，
 以及 Req 的预编译模块、CPU JSON 模块和原生共享库。
 Req 自动从当前 Pixi 环境加载原生传输层，无需构建 C 库或添加链接参数。
 
@@ -67,11 +68,15 @@ pixi run ./main
 
 更多示例和包集成方式见[快速开始](https://mojoto.github.io/req.mojo/zh-Hans/docs/getting-started)。
 
+[0.3.0 发布说明](.github/release-notes/0.3.0.zh-CN.md)介绍了新增 API 和升级方法。
+总超时、并发请求、断点续传、SSE 和 NDJSON 的示例见[重试、批量请求与传输](website/i18n/zh-Hans/docusaurus-plugin-content-docs/current/transfers.md)。
+
 ## 开发
 
 ```bash
 make install-hooks  # 安装提交前格式化 hook（每次克隆后执行一次）
 make test    # 运行测试
+make PIXI_ENV=mojo12 build  # 使用 Mojo 1.2.0 重新构建
 make format  # 格式化代码
 make build   # 构建包
 ```

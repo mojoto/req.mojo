@@ -1,5 +1,7 @@
 """HTTP request, response, and header models."""
 
+from ._owned import _OwnedObject
+from ._control import Timings, _Control
 from ._headers import Headers
 from ._cookies import CookieJar
 from ._exceptions import HTTPError, ErrorKind
@@ -8,9 +10,9 @@ from ._urls import URL
 from ._types import Bytes
 from ._body import RequestBody
 from ._json import JSONValue
-from ._utils import is_token, decode_utf8
+from ._utils import is_token, decode_utf8, find_byte
 from ._transports.default import CurlStream
-from ._streams import ByteStream
+from ._streams import ByteStream, SyncByteStream
 from std.memory import Pointer, ArcPointer
 from std.origin import Origin
 
@@ -22,6 +24,8 @@ struct Request(ImplicitlyCopyable):
     var content: Optional[Bytes]
     var body: Optional[RequestBody]
     var _cookie_from_jar: Optional[String]
+    var _sign: Optional[ArcPointer[_OwnedObject]]
+    var _refresh: Optional[ArcPointer[_OwnedObject]]
 
     def __init__(
         out self,
@@ -71,6 +75,8 @@ struct Request(ImplicitlyCopyable):
         self.content = _content^
         self.body = _body
         self._cookie_from_jar = None
+        self._sign = None
+        self._refresh = None
         self.validate()
 
     def __init__(out self, *, copy: Self):
@@ -80,6 +86,8 @@ struct Request(ImplicitlyCopyable):
         self.content = None
         self.body = copy.body
         self._cookie_from_jar = copy._cookie_from_jar
+        self._sign = copy._sign
+        self._refresh = copy._refresh
         if copy.content:
             self.content = copy.content.value().copy()
 
@@ -129,7 +137,7 @@ struct Request(ImplicitlyCopyable):
                 )
 
 
-struct Response(Movable):
+struct Response(SyncByteStream):
     var status_code: Int
     var reason_phrase: String
     var http_version: String
@@ -149,6 +157,8 @@ struct Response(Movable):
     var _eof: Bool
     var _offset: Int
     var _raw_mode: Bool
+    var _control: _Control
+    var _remaining: Optional[Int]
 
     def __init__(
         out self,
@@ -182,13 +192,19 @@ struct Response(Movable):
         self._eof = False
         self._offset = 0
         self._raw_mode = False
+        self._control = _Control()
+        self._remaining = None
 
     @staticmethod
     def from_stream(
         var source: CurlStream, request: Request
     ) raises HTTPError -> Self:
-        var lines = source.headers().replace("\r\n", "\n").split("\n")
-        var status = lines[0].split(" ", maxsplit=2)
+        var block = source.headers()
+        var newline = find_byte(block, 10)
+        var end = newline
+        if end and block.as_bytes()[end - 1] == 13:
+            end -= 1
+        var status = block[byte=0:end].split(" ", maxsplit=2)
         if len(status) < 2:
             raise HTTPError(
                 ErrorKind.ProtocolError, "Missing response status line"
@@ -201,15 +217,25 @@ struct Response(Movable):
                 ErrorKind.ProtocolError, "Invalid response status line"
             )
         var headers = Headers()
-        for i in range(1, len(lines)):
-            if not lines[i]:
+        # Slice the original UTF-8 block without copying it for CRLF
+        # normalization or allocating a list per header.
+        while newline + 1 < block.byte_length():
+            var start = newline + 1
+            newline = find_byte(block, 10, start)
+            end = newline
+            if end > start and block.as_bytes()[end - 1] == 13:
+                end -= 1
+            if end == start:
                 break
-            var pair = lines[i].split(":", maxsplit=1)
-            if len(pair) != 2:
+            var colon = find_byte(block, 58, start)
+            if colon >= end:
                 raise HTTPError(
                     ErrorKind.ProtocolError, "Invalid response header"
                 )
-            headers.add(String(pair[0]), String(pair[1].strip()))
+            headers.add(
+                String(block[byte=start:colon]),
+                String(block[byte = colon + 1 : end].strip()),
+            )
         var response = Self(
             code,
             request=request,
@@ -257,6 +283,13 @@ struct Response(Movable):
             "Read the response before accessing its content",
         )
 
+    def _source_pool(self) -> Int:
+        if self._native_stream and self._native_stream.value()._pool:
+            return self._native_stream.value()._pool.value()[].handle
+        if self._stream:
+            return self._stream.value()._pool_handle
+        return 0
+
     def _read_stream_chunk(
         mut self, size: Int
     ) raises HTTPError -> Optional[Bytes]:
@@ -271,7 +304,24 @@ struct Response(Movable):
             error.url = String(self.url)
             raise error
 
+    def _account(mut self, size: Int) raises HTTPError:
+        self._control.check()
+        if self._remaining:
+            if size > self._remaining.value():
+                raise HTTPError(
+                    ErrorKind.ResponseTooLarge, "Response byte limit exceeded"
+                )
+            self._remaining = self._remaining.value() - size
+
     def _pull_chunk(
+        mut self, size: Int, *, raw: Bool = False
+    ) raises HTTPError -> Optional[Bytes]:
+        self._control.check()
+        var result = self._pull_unchecked(size, raw=raw)
+        self._account(len(result.value()) if result else 0)
+        return result^
+
+    def _pull_unchecked(
         mut self, size: Int, *, raw: Bool = False
     ) raises HTTPError -> Optional[Bytes]:
         if self._native_stream:
@@ -292,15 +342,14 @@ struct Response(Movable):
                 self._require_content()
             try:
                 if self._native_stream:
-                    # Full reads can reuse one buffer across all native chunks.
-                    var buffer = Bytes(length=16384, fill=0)
                     while True:
-                        var count = self._native_stream.value()._read_into(
-                            buffer
+                        self._control.check()
+                        var count = self._native_stream.value()._append_block(
+                            self._content, self._remaining
                         )
+                        self._account(count)
                         if count == 0:
                             break
-                        self._content.extend(Span(buffer)[:count])
                 else:
                     while True:
                         var chunk = self._pull_chunk(16384)
@@ -413,6 +462,18 @@ struct Response(Movable):
             )
         )
 
+    def iter_sse(mut self) raises HTTPError -> _SSEIterator[origin_of(self)]:
+        return _SSEIterator[origin_of(self)](
+            _protocol_lines(Pointer(to=self), 1)
+        )
+
+    def iter_json_lines(
+        mut self, *, skip_empty: Bool = True
+    ) raises HTTPError -> _JSONLines[origin_of(self)]:
+        return _JSONLines[origin_of(self)](
+            _protocol_lines(Pointer(to=self), 2), skip_empty
+        )
+
     def json(self) raises HTTPError -> JSONValue:
         self._require_content()
         return JSONValue.parse(decode_utf8(self._content))
@@ -448,6 +509,12 @@ struct Response(Movable):
                 Float64(perf_counter_ns() - self._started_at.value())
                 / 1_000_000_000.0
             )
+
+    def timings(self) raises HTTPError -> Timings:
+        var duration = self.elapsed()
+        if self._native_stream:
+            return self._native_stream.value().times
+        return Timings(0, 0, 0, 0, 0, duration)
 
     def elapsed(self) raises HTTPError -> Float64:
         """Return seconds from sending the request through closing its response.
@@ -514,6 +581,9 @@ struct ResponseContext[origin: Origin[mut=True]](Movable):
     def elapsed(self) raises HTTPError -> Float64:
         return self._response[].elapsed()
 
+    def timings(self) raises HTTPError -> Timings:
+        return self._response[].timings()
+
     def content(self) raises HTTPError -> Bytes:
         return self._response[].content()
 
@@ -564,6 +634,16 @@ struct ResponseContext[origin: Origin[mut=True]](Movable):
         self, *, encoding: Optional[String] = None
     ) raises HTTPError -> String:
         return self._response[].text(encoding=encoding)
+
+    def iter_sse(mut self) raises HTTPError -> _SSEIterator[Self.origin]:
+        return _SSEIterator[Self.origin](_protocol_lines(self._response, 1))
+
+    def iter_json_lines(
+        mut self, *, skip_empty: Bool = True
+    ) raises HTTPError -> _JSONLines[Self.origin]:
+        return _JSONLines[Self.origin](
+            _protocol_lines(self._response, 2), skip_empty
+        )
 
     def json(self) raises HTTPError -> JSONValue:
         return self._response[].json()
@@ -817,13 +897,15 @@ struct _TextIterator[o: Origin[mut=True]](Movable):
 struct _LineIterator[o: Origin[mut=True]](Movable):
     var _text: _TextIterator[Self.o]
     var _lines: List[String]
+    var _mode: Int
     var _index: Int
     var _line: String
     var _skip_lf: Bool
     var _done: Bool
     var _ready: Optional[String]
 
-    def __init__(out self, var text: _TextIterator[Self.o]):
+    def __init__(out self, var text: _TextIterator[Self.o], mode: Int = 0):
+        self._mode = mode
         self._text = text^
         self._lines = List[String]()
         self._index = 0
@@ -862,18 +944,29 @@ struct _LineIterator[o: Origin[mut=True]](Movable):
                     self._skip_lf = False
                     if char == "\n":
                         continue
-                if char in [
-                    "\r",
-                    "\n",
-                    "\v",
-                    "\f",
-                    "\x1c",
-                    "\x1d",
-                    "\x1e",
-                    "\u0085",
-                    "\u2028",
-                    "\u2029",
-                ]:
+                if (
+                    char == "\n"
+                    or (self._mode != 2 and char == "\r")
+                    or (
+                        self._mode == 0
+                        and char
+                        in [
+                            "\r",
+                            "\n",
+                            "\v",
+                            "\f",
+                            "\x1c",
+                            "\x1d",
+                            "\x1e",
+                            "\u0085",
+                            "\u2028",
+                            "\u2029",
+                        ]
+                    )
+                ):
+                    if self._mode == 2 and self._line.endswith("\r"):
+                        var stripped = String(self._line.removesuffix("\r"))
+                        self._line = stripped^
                     self._lines.append(self._line)
                     self._line = String()
                     self._skip_lf = char == "\r"
@@ -884,6 +977,151 @@ struct _LineIterator[o: Origin[mut=True]](Movable):
         var result = self._lines[self._index]
         self._index += 1
         return result^
+
+
+# SSE recognizes only CR, LF and CRLF. NDJSON splits only on LF/CRLF.
+# Neither may split Unicode separators inside a JSON string.
+def _protocol_lines[
+    o: Origin[mut=True]
+](response: Pointer[Response, o], mode: Int) raises HTTPError -> _LineIterator[
+    o
+]:
+    return _LineIterator[o](
+        _TextIterator[o](
+            _ByteIterator[o](response, 4096, coalesce=False),
+            4096,
+            "utf-8",
+            coalesce=False,
+        ),
+        mode,
+    )
+
+
+@fieldwise_init
+struct SSEEvent(ImplicitlyCopyable):
+    var event: String
+    var data: String
+    var id: String
+    var retry: Optional[Int]
+
+    def json(self) raises HTTPError -> JSONValue:
+        return JSONValue.parse(self.data)
+
+
+struct _SSEIterator[o: Origin[mut=True]](Movable):
+    var _lines: _LineIterator[Self.o]
+    var _ready: Optional[SSEEvent]
+    var _first: Bool
+    var last_event_id: String
+    var retry: Optional[Int]
+
+    def __init__(out self, var lines: _LineIterator[Self.o]):
+        self._lines = lines^
+        self._ready = None
+        self._first = True
+        self.last_event_id = String()
+        self.retry = None
+
+    def __iter__(var self) -> Self:
+        return self^
+
+    def __has_next__(mut self) raises HTTPError -> Bool:
+        if not self._ready:
+            self._ready = self.next_chunk()
+        return Bool(self._ready)
+
+    def __next__(mut self) -> SSEEvent:
+        return self._ready.take()
+
+    def next_chunk(mut self) raises HTTPError -> Optional[SSEEvent]:
+        if self._ready:
+            return self._ready.take()
+        var data = List[String]()
+        var event = String()
+        while True:
+            var next = self._lines.next_chunk()
+            if not next:
+                return None
+            var line = next.take()
+            if self._first:
+                var stripped = String(line.removeprefix("\ufeff"))
+                line = stripped^
+                self._first = False
+            if not line:
+                if data:
+                    return SSEEvent(
+                        event if event else "message",
+                        "\n".join(data),
+                        self.last_event_id,
+                        self.retry,
+                    )
+                event = String()
+                continue
+            if line.startswith(":"):
+                continue
+            var fields = line.split(":", maxsplit=1)
+            var name = String(fields[0])
+            var value = (
+                String(fields[1].removeprefix(" ")) if len(fields)
+                > 1 else String()
+            )
+            if name == "data":
+                data.append(value)
+            elif name == "event":
+                event = value
+            elif name == "id" and "\x00" not in value:
+                self.last_event_id = value
+            elif name == "retry" and value:
+                var valid = True
+                for byte in value.as_bytes():
+                    if byte < 48 or byte > 57:
+                        valid = False
+                if valid:
+                    try:
+                        self.retry = Int(value)
+                    except:
+                        pass
+
+
+struct _JSONLines[o: Origin[mut=True]](Movable):
+    var _lines: _LineIterator[Self.o]
+    var _ready: Optional[JSONValue]
+    var _skip: Bool
+    var _number: Int
+
+    def __init__(out self, var lines: _LineIterator[Self.o], skip_empty: Bool):
+        self._lines = lines^
+        self._ready = None
+        self._skip = skip_empty
+        self._number = 0
+
+    def __iter__(var self) -> Self:
+        return self^
+
+    def __has_next__(mut self) raises HTTPError -> Bool:
+        if not self._ready:
+            self._ready = self.next_chunk()
+        return Bool(self._ready)
+
+    def __next__(mut self) -> JSONValue:
+        return self._ready.take()
+
+    def next_chunk(mut self) raises HTTPError -> Optional[JSONValue]:
+        if self._ready:
+            return self._ready.take()
+        while True:
+            var line = self._lines.next_chunk()
+            if not line:
+                return None
+            self._number += 1
+            if self._skip and not line.value():
+                continue
+            try:
+                return JSONValue.parse(line.value())
+            except error:
+                self._lines._text._bytes._response[].close()
+                error.message += " at line " + String(self._number)
+                raise error
 
 
 struct ResponseHistory(ImplicitlyCopyable, Sized):

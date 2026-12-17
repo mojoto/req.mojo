@@ -142,3 +142,10 @@ def write_to(self, mut writer: Some[Writer])
 ## `ErrorKind.PoolTimeout`
 
 Waiting for pool or HTTP/2 peer stream capacity exceeded `Timeout.pool`.
+
+## Transfer control
+
+- `TotalTimeout` means the shared deadline expired.
+- `ResponseTooLarge` means the response exceeded its byte limit.
+- `Cancelled` means the caller cancelled the operation.
+- `DownloadError` indicates a local file failure or an invalid range or length.

@@ -261,7 +261,7 @@ def json_encoding(with_bom: Bool, content_type: String) raises:
         200,
         headers=headers,
         request=Request("GET", "http://example.com/"),
-        content=body^,
+        content=body,
     )
     assert_equal(response.json()["abc"].int_value(), 123)
 

@@ -1,15 +1,39 @@
-"""Basic and Bearer authentication values."""
+"""Basic, Bearer and custom per-attempt authentication."""
 
 from std.base64 import b64encode
-from ._models import Headers
+from ._models import Headers, Request
+from ._hooks import RequestHook
+from std.memory import ArcPointer
+from ._owned import _OwnedObject
 from ._exceptions import HTTPError, ErrorKind
 
 
 struct Auth(ImplicitlyCopyable):
     var _header: Optional[String]
+    var _sign: Optional[RequestHook]
+    var _refresh: Optional[RequestHook]
 
     def __init__(out self):
         self._header = None
+        self._sign = None
+        self._refresh = None
+
+    @staticmethod
+    def custom(
+        sign: RequestHook, *, refresh: Optional[RequestHook] = None
+    ) -> Self:
+        var result = Self()
+        result._sign = sign
+        result._refresh = refresh
+        return result^
+
+    def _bind(self, mut request: Request):
+        if self._sign and "Authorization" not in request.headers:
+            request._sign = ArcPointer(_OwnedObject(self._sign.value().copy()))
+            if self._refresh:
+                request._refresh = ArcPointer(
+                    _OwnedObject(self._refresh.value().copy())
+                )
 
     @staticmethod
     def none() -> Self:

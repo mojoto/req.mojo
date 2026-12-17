@@ -22,7 +22,7 @@ def main() raises:
         print(total)
 ```
 
-`read_chunk(max_bytes=65536)` 返回 `Optional[Bytes]`，EOF 时返回 `None`，块大小必须大于零。gzip/deflate 增量解码，返回的是解码后的字节。示例统计字节数；下载时可在循环内处理或写入每个块。
+`read_chunk(max_bytes=65536)` 返回 `Optional[Bytes]`，EOF 时返回 `None`，块大小必须大于零。gzip/deflate/Brotli/Zstandard 增量解码，返回的是解码后的字节。示例统计字节数；下载时可在循环内处理或写入每个块。
 
 ## 选择消费方式
 
@@ -50,7 +50,7 @@ def main() raises:
 
 | 方法 | 返回内容 |
 | --- | --- |
-| `iter_bytes(chunk_size=65536)` | 解码后的字节块，包括 gzip/deflate 增量解码。 |
+| `iter_bytes(chunk_size=65536)` | 解码后的字节块，包括 gzip/deflate/Brotli/Zstandard 增量解码。 |
 | `iter_raw(chunk_size=65536)` | 原始内容编码字节，HTTP 传输帧已去除。 |
 | `iter_text(chunk_size=65536, encoding=None)` | 增量解码文本，块大小按 Unicode 字符计算。 |
 | `iter_lines(encoding=None)` | 去除换行符的行，识别 CR、LF、CRLF。 |
@@ -71,3 +71,5 @@ def main() raises:
         for line in response.iter_lines():
             print(line)
 ```
+
+用法见[重试、批量请求与传输](./transfers.md)。

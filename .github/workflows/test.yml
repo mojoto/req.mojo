@@ -15,13 +15,16 @@ concurrency:
 
 jobs:
   test:
-    name: Test and build (${{ matrix.os }})
+    name: Test and build (${{ matrix.os }}, ${{ matrix.pixi_env }})
     runs-on: ${{ matrix.os }}
+    env:
+      PIXI_ENV: ${{ matrix.pixi_env }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
+        pixi_env: [default, mojo12]
 
     steps:
       - name: Check out repository
@@ -40,6 +43,7 @@ jobs:
         with:
           pixi-version: v0.78.0
           locked: true
+          environments: ${{ matrix.pixi_env }}
 
       - name: Install test dependencies
         run: make test-deps
@@ -60,6 +64,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: test-results-${{ matrix.os }}
+          name: test-results-${{ matrix.os }}-${{ matrix.pixi_env }}
           path: build/test-results.json
           if-no-files-found: warn

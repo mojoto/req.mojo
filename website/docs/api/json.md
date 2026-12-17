@@ -102,7 +102,7 @@ var document = req.JSONValue.parse('{"name":"Mojo","tags":["http"]}')
 Serialize the value to a JSON document String. This is useful for logs or comparison; a request json= keyword handles serialization and Content-Type automatically. A wrapped string is quoted and escaped.
 
 ```text
-def to_string(self) -> String
+def to_string(self, *, indent: String = "") -> String
 ```
 
 ## `is_null`
@@ -203,3 +203,15 @@ def append(mut self, value: Self) raises HTTPError
 ```mojo
 tags.append(req.JSONValue("mojo"))
 ```
+
+## Collections and structs
+
+`len(value)` counts array elements, object members or string bytes. Iterate arrays
+directly. Objects support `key in value`, `keys()`, `values()` and `items()`.
+`get(key)` returns None for a missing key and a JSONValue for JSON null.
+`get(key, default)` accepts a JSONValue fallback. Inspect types with
+`is_object()`, `is_array()`, `is_string()`, `is_number()`, `is_int()`,
+`is_uint()`, `is_float()` and `is_bool()`.
+
+Use `JSONValue.from_struct(record)` and `value.to_struct[Record]()` with
+fields supported by the JSON reflection module. Pass `indent="  "` for pretty output.

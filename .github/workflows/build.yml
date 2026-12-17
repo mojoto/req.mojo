@@ -23,14 +23,18 @@ concurrency:
 
 jobs:
   build:
-    name: Package (${{ matrix.platform }})
+    name: Package (${{ matrix.platform }}, ${{ matrix.pixi_env }})
     runs-on: ${{ matrix.os }}
+    env:
+      PIXI_ENV: ${{ matrix.pixi_env }}
     timeout-minutes: 20
     outputs:
       source_commit: ${{ steps.source.outputs.commit }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
+        pixi_env: [default, mojo12]
         include:
           - os: ubuntu-24.04
             platform: linux-x86_64
@@ -61,6 +65,7 @@ jobs:
         with:
           pixi-version: v0.78.0
           locked: true
+          environments: ${{ matrix.pixi_env }}
 
       - name: Install test dependencies
         run: make test-deps
@@ -76,13 +81,15 @@ jobs:
           elif [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             version="${GITHUB_REF_NAME#v}"
           else
-            version=$(pixi run python -c 'import tomllib; print(tomllib.load(open("pixi.toml", "rb"))["workspace"]["version"])')
+            version=$(pixi run -e "$PIXI_ENV" python -c 'import tomllib; print(tomllib.load(open("pixi.toml", "rb"))["workspace"]["version"])')
           fi
           [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]
-          manifest_version=$(pixi run python -c 'import tomllib; print(tomllib.load(open("pixi.toml", "rb"))["workspace"]["version"])')
+          manifest_version=$(pixi run -e "$PIXI_ENV" python -c 'import tomllib; print(tomllib.load(open("pixi.toml", "rb"))["workspace"]["version"])')
           [[ "${version}" == "${manifest_version}" ]]
           test -s ".github/release-notes/${version}.md"
-          mojo_version=$(pixi run python -c 'import tomllib; print(tomllib.load(open("pixi.toml", "rb"))["dependencies"]["mojo"].removeprefix("=="))')
+          test -s ".github/release-notes/${version}.zh-CN.md"
+          mojo_version=$(pixi run -e "$PIXI_ENV" mojo --version | awk '{print $2}')
+          [[ "${mojo_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
           echo "mojo_version=${mojo_version}" >> "${GITHUB_OUTPUT}"
 
@@ -110,12 +117,12 @@ jobs:
         run: |
           mkdir -p build/extracted
           tar -xzf build/dist/*.tar.gz -C build/extracted
-          pixi run python tests/test_package.py --package-dir build/extracted/*
+          pixi run -e "$PIXI_ENV" python tests/test_package.py --package-dir build/extracted/*
 
       - name: Upload release archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: release-${{ matrix.platform }}
+          name: release-${{ matrix.platform }}-mojo-${{ steps.package.outputs.mojo_version }}
           path: build/dist/*.tar.gz
           if-no-files-found: error
 
@@ -136,6 +143,8 @@ jobs:
         env:
           SOURCE_COMMIT: ${{ needs.build.outputs.source_commit }}
         run: |
+          archives=(*.tar.gz)
+          test "${#archives[@]}" -eq 6
           for archive in *.tar.gz; do
             commit=$(tar -xOf "$archive" "${archive%.tar.gz}/SOURCE_COMMIT")
             test "$commit" = "$SOURCE_COMMIT"

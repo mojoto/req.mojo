@@ -224,6 +224,9 @@ next_request: Optional[Request]
 cookies: CookieJar
 
 def elapsed(self) raises HTTPError -> Float64
+def timings(self) raises HTTPError -> Timings
+def iter_sse(mut self) raises HTTPError -> _SSEIterator[origin_of(self)]
+def iter_json_lines(mut self, *, skip_empty: Bool = True) raises HTTPError -> _JSONLines[origin_of(self)]
 ```
 
 `history` 按顺序保留重定向中间响应，支持 `len()`、索引（包括负索引）和迭代。
@@ -234,3 +237,5 @@ def elapsed(self) raises HTTPError -> Float64
 `cookies` 是该响应 Set-Cookie 的独立快照，与客户端累计 Cookie 不同。
 `elapsed()` 返回从发送到响应读完或关闭的秒数；在完成之前或手工构造的未计时响应上调用，
 会抛出 `StreamNotRead`。响应上下文也公开这些字段和方法。
+
+用法见[重试、批量请求与传输](../transfers.md)。

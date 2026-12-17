@@ -102,7 +102,7 @@ var document = req.JSONValue.parse('{"name":"Mojo","tags":["http"]}')
 序列化为 JSON 文档 String，适合日志或比较；请求的 json= 参数会自动序列化并处理 Content-Type。包装的字符串会带引号并转义。
 
 ```text
-def to_string(self) -> String
+def to_string(self, *, indent: String = "") -> String
 ```
 
 ## `is_null`
@@ -203,3 +203,14 @@ def append(mut self, value: Self) raises HTTPError
 ```mojo
 tags.append(req.JSONValue("mojo"))
 ```
+
+## 集合和结构体
+
+`len(value)` 返回数组的元素数、对象的成员数或字符串的字节数。数组支持直接遍历。
+对象支持 `key in value`、`keys()`、`values()` 和 `items()`。
+`get(key)` 返回 Optional，缺失键返回 None，JSON null 仍然是一个值。
+`get(key, default)` 接受 JSONValue 默认值。通过 `is_object()`、`is_array()`、
+`is_string()`、`is_number()`、`is_int()`、`is_uint()`、`is_float()` 和 `is_bool()` 判断类型。
+
+用 `JSONValue.from_struct(record)` 序列化 Mojo 结构体，`value.to_struct[Record]()`
+反序列化。字段类型须受底层 JSON 反射模块支持。传入 `indent="  "` 可缩进输出。

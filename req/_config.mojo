@@ -1,6 +1,7 @@
 """Validated timeouts and transport configuration."""
 
 from std.math import isfinite
+from ._control import CancelToken, ProgressHook
 from ._exceptions import HTTPError, ErrorKind
 
 
@@ -13,18 +14,27 @@ struct Timeout(ImplicitlyCopyable):
     var read: Optional[Float64]
     var write: Optional[Float64]
     var pool: Optional[Float64]
+    var total: Optional[Float64]
+    var cancel: Optional[CancelToken]
+    var progress: Optional[ProgressHook]
 
     def __init__(out self):
         self.connect = 5.0
         self.read = 5.0
         self.write = 5.0
         self.pool = 5.0
+        self.total = None
+        self.cancel = None
+        self.progress = None
 
     def __init__(out self, seconds: Float64) raises HTTPError:
         self.connect = seconds
         self.read = seconds
         self.write = seconds
         self.pool = seconds
+        self.total = None
+        self.cancel = None
+        self.progress = None
         self.validate()
 
     def __init__(
@@ -34,11 +44,17 @@ struct Timeout(ImplicitlyCopyable):
         imm read: Optional[Float64] = 5.0,
         imm write: Optional[Float64] = 5.0,
         pool: Optional[Float64] = 5.0,
+        total: Optional[Float64] = None,
+        cancel: Optional[CancelToken] = None,
+        progress: Optional[ProgressHook] = None,
     ) raises HTTPError:
         self.connect = connect
         self.read = read
         self.write = write
         self.pool = pool
+        self.total = total
+        self.cancel = cancel
+        self.progress = progress
         self.validate()
 
     @staticmethod
@@ -56,6 +72,7 @@ struct Timeout(ImplicitlyCopyable):
             or _invalid_timeout(self.read)
             or _invalid_timeout(self.write)
             or _invalid_timeout(self.pool)
+            or _invalid_timeout(self.total)
         ):
             raise HTTPError(
                 ErrorKind.InvalidRequest,

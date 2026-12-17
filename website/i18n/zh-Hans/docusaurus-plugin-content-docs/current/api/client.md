@@ -27,6 +27,13 @@ def __init__(
     max_redirects: Int = 20,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -88,6 +95,10 @@ def send(
     *,
     stream: Bool = False,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -120,6 +131,10 @@ def request(
     json: Optional[JSONValue] = None,
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -143,6 +158,10 @@ def stream(
     json: Optional[JSONValue] = None,
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -160,6 +179,10 @@ def get(
     headers: Headers = Headers(),
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -177,6 +200,10 @@ def head(
     headers: Headers = Headers(),
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -199,13 +226,17 @@ def post(
     json: Optional[JSONValue] = None,
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
 
 ## `put`
 
-客户端版本的 `put()`。发送 PUT，常用于整体替换资源，支持字节、JSON、表单、流式请求体和 multipart 文件。Req 发送你指定的方法和请求体，不实现业务层替换逻辑或自动重试。 通过 `build_request()` 应用客户端默认值；未覆盖时继承超时和重定向配置。返回 Response，状态和传输错误与 `Client.request()` 一致。
+客户端版本的 `put()`。发送 PUT，常用于整体替换资源，支持字节、JSON、表单、流式请求体和 multipart 文件。重试需显式开启。 通过 `build_request()` 应用客户端默认值；未覆盖时继承超时和重定向配置。返回 Response，状态和传输错误与 `Client.request()` 一致。
 
 ```text
 def put(
@@ -221,6 +252,10 @@ def put(
     json: Optional[JSONValue] = None,
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -243,6 +278,10 @@ def patch(
     json: Optional[JSONValue] = None,
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -265,6 +304,10 @@ def delete(
     json: Optional[JSONValue] = None,
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -287,6 +330,10 @@ def options(
     json: Optional[JSONValue] = None,
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -341,3 +388,19 @@ cookies: CookieJar
 `limits` 见 [Limits](./limits.md)，`body`、`files` 见[上传](./uploads.md)。
 `transport` 替换默认传输实现；配置见[传输层](./transports.md)。
 `event_hooks: EventHooks` 是公开字段，用法见[事件钩子](./hooks.md)。
+
+## 批量请求和文件下载
+
+```text
+def get_many(mut self, urls: List[String], *, concurrency: Int = 8) raises HTTPError -> BatchResults
+def send_many(mut self, requests: List[Request], *, concurrency: Int = 8) raises HTTPError -> BatchResults
+def download(mut self, url: String, path: String, *, resume: Bool = False,
+    headers: Headers = Headers(), timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
+) raises HTTPError -> Int
+```
+
+用法见[重试、批量请求与传输](../transfers.md)。

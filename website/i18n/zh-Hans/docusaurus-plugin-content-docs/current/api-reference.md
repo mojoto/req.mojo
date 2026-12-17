@@ -9,6 +9,7 @@ title: API 参考
 ## 从任务选择 API
 
 - [HTTP 函数](./api/http.md) — 发送请求和创建响应流。
+- [重试、批量请求与传输](./transfers.md)
 - [Client](./api/client.md) — 复用连接、应用默认值并准备/发送请求。
 - [Request](./api/request.md) — 表示和校验待发送请求。
 - [Response](./api/response.md) — 检查元数据与重定向历史、迭代响应体、处理状态和关闭流。

@@ -1,6 +1,7 @@
 """Multipart file descriptions and streaming form encoding."""
 
-from std.ffi import external_call, c_int
+from std.ffi import c_int
+from ._transports._library import _load_library, _symbol
 from ._body import RequestBody
 from ._types import Bytes
 from ._urls import QueryParams
@@ -90,17 +91,11 @@ def _quote(value: String) raises HTTPError -> String:
 
 def _boundary() raises HTTPError -> String:
     var bytes = Bytes(length=16, fill=0)
-    var path = String("/dev/urandom")
-    var fd = external_call["open", c_int](
-        path.as_c_string_span().ptr(), c_int(0)
+    var library = _load_library()
+    var generate = _symbol[def(Int, Int) thin abi("C") -> c_int](
+        library, "req_random_bytes"
     )
-    if fd < 0:
-        raise HTTPError(
-            ErrorKind.WriteError, "Cannot generate multipart boundary"
-        )
-    var count = external_call["read", Int](fd, bytes.unsafe_ptr(), len(bytes))
-    _ = external_call["close", c_int](fd)
-    if count != len(bytes):
+    if not generate(Int(bytes.unsafe_ptr()), len(bytes)):
         raise HTTPError(
             ErrorKind.WriteError, "Cannot generate multipart boundary"
         )

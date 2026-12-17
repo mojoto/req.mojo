@@ -32,6 +32,13 @@ def __init__(
     max_redirects: Int = 20,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -101,6 +108,10 @@ def send(
     *,
     stream: Bool = False,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -133,6 +144,10 @@ def request(
     json: Optional[JSONValue] = None,
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -156,6 +171,10 @@ def stream(
     json: Optional[JSONValue] = None,
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -173,6 +192,10 @@ def get(
     headers: Headers = Headers(),
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -190,6 +213,10 @@ def head(
     headers: Headers = Headers(),
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -212,13 +239,17 @@ def post(
     json: Optional[JSONValue] = None,
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
 
 ## `put`
 
-The client version of `put()`. Send a PUT request, commonly used to replace a resource. Accepts bytes, JSON, forms, streaming bodies, and multipart files. Req sends exactly your selected method/body and does not implement an application-level replacement or retry policy. Applies client defaults through `build_request()` and inherits timeout/redirect settings unless overridden. Status and transport errors follow `Client.request()`.
+The client version of `put()`. Send a PUT request, commonly used to replace a resource. Accepts bytes, JSON, forms, streaming bodies, and multipart files. Retries require an explicit policy. Applies client defaults through `build_request()` and inherits timeout/redirect settings unless overridden. Status and transport errors follow `Client.request()`.
 
 ```text
 def put(
@@ -234,6 +265,10 @@ def put(
     json: Optional[JSONValue] = None,
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -256,6 +291,10 @@ def patch(
     json: Optional[JSONValue] = None,
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -278,6 +317,10 @@ def delete(
     json: Optional[JSONValue] = None,
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -300,6 +343,10 @@ def options(
     json: Optional[JSONValue] = None,
     auth: Optional[Auth] = None,
     timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
     follow_redirects: Optional[Bool] = None,
 ) raises HTTPError -> Response
 ```
@@ -359,3 +406,19 @@ cookies: CookieJar
 See [Limits](./limits.md) for pool settings and [uploads](./uploads.md) for `body` and `files`.
 `transport` replaces the built-in transport; see [transports](./transports.md).
 The public `event_hooks: EventHooks` field is described in [event hooks](./hooks.md).
+
+## Batches and downloads
+
+```text
+def get_many(mut self, urls: List[String], *, concurrency: Int = 8) raises HTTPError -> BatchResults
+def send_many(mut self, requests: List[Request], *, concurrency: Int = 8) raises HTTPError -> BatchResults
+def download(mut self, url: String, path: String, *, resume: Bool = False,
+    headers: Headers = Headers(), timeout: Optional[Timeout] = None,
+    retry: Optional[Retry] = None,
+    max_response_bytes: Optional[Int] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
+) raises HTTPError -> Int
+```
+
+See [Retries, batches and transfers](../transfers.md).

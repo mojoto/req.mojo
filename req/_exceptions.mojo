@@ -27,6 +27,10 @@ struct ErrorKind(Equatable, TrivialRegisterPassable, Writable):
     comptime StreamNotRead = Self(17)
     comptime StreamConsumed = Self(18)
     comptime PoolTimeout = Self(19)
+    comptime TotalTimeout = Self(20)
+    comptime ResponseTooLarge = Self(21)
+    comptime Cancelled = Self(22)
+    comptime DownloadError = Self(23)
 
     def __eq__(self, other: Self) -> Bool:
         return self._code == other._code
@@ -56,6 +60,10 @@ struct ErrorKind(Equatable, TrivialRegisterPassable, Writable):
             "StreamNotRead",
             "StreamConsumed",
             "PoolTimeout",
+            "TotalTimeout",
+            "ResponseTooLarge",
+            "Cancelled",
+            "DownloadError",
         ]
         if 0 <= self._code < len(names):
             writer.write(names[self._code])

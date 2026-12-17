@@ -18,7 +18,8 @@ def main() raises:
         print(response.status_code)
 ```
 
-支持 HTTP、HTTPS 代理 URL，可在 URL 中携带认证信息。HTTPS 目标通过 CONNECT 连接。
+使用 `socks5://` 在客户端解析域名，使用 `socks5h://` 由代理解析域名。
+HTTP、HTTPS 代理 URL 可携带认证信息，访问 HTTPS 目标时通过 CONNECT 连接。
 代理与目标都进行证书验证。显式 `proxy` 优先于环境配置，并绕过 `NO_PROXY`。
 不要把含凭据的代理 URL 写入日志。
 
@@ -30,3 +31,5 @@ def main() raises:
 `SSL_CERT_FILE` 和 `SSL_CERT_DIR`。
 
 模块级函数也接受 `proxy` 和 `trust_env`。
+
+用法见[重试、批量请求与传输](./transfers.md)。

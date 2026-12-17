@@ -15,6 +15,9 @@ def __init__(
     out self, *,
     verify: Bool = True,
     ca_file: Optional[String] = None,
+    cert: String = "",
+    key: String = "",
+    unix_socket: String = "",
     proxy: Optional[String] = None,
     trust_env: Bool = False,
     limits: Limits = Limits(),
@@ -99,3 +102,5 @@ Response.from_byte_stream(
 
 ByteStream copies share consumption and closure. EOF and errors close the
 underlying stream. Custom streams supply their own decoding semantics.
+
+See [Retries, batches and transfers](../transfers.md).

@@ -1,12 +1,16 @@
 # Using a release archive
 
 Prefer the community-channel installation in README.md. The platform archives
-are an alternative for an existing Mojo 1.1.0 environment. They include
-`req.mojoc`, the native transport, the CPU JSON 0.4.1 modules, and JSON's MIT
+are an alternative for an existing Mojo 1.1.0 or 1.2.0 environment. They include
+`req.mojoc`, the native transport, the matching CPU JSON modules, and JSON's MIT
 license and upstream notices under `licenses/json/`. The optional GPU modules
 and simdjson backend binaries are not included; Req uses the native CPU parser.
 
-Install Mojo 1.1.0, libcurl 7.85 or later, and zlib in your Pixi environment.
+Run `pixi run mojo --version` and choose the archive with that exact compiler
+version. Mojo 1.1.0 and 1.2.0 cannot load each other's precompiled modules.
+Install libcurl 7.85 or later and zlib in your Pixi environment.
+For Brotli and Zstandard response decoding, run `pixi add libbrotlidec zstd`.
+The bridge detects these optional shared libraries at runtime.
 HTTP/2 requires an HTTP/2-enabled libcurl; HTTP/2-only mode requires 8.10 or later.
 The archive's `pixi.toml` and `pixi.lock` record the source build environment.
 You do not need to recreate that development environment to use the archive.
@@ -16,7 +20,7 @@ the archive for your platform. In a Mojo workspace, set the absolute extraction
 directory and native library path:
 
 ```sh
-REQ_PACKAGE=/absolute/path/to/req-0.2.0-mojo-1.1.0-linux-x86_64
+REQ_PACKAGE=/absolute/path/to/req-0.3.0-mojo-1.1.0-linux-x86_64
 export REQ_NATIVE_LIB="$REQ_PACKAGE/libreq_curl.so"
 pixi run mojo run -I "$REQ_PACKAGE" main.mojo
 pixi run mojo build -I "$REQ_PACKAGE" main.mojo -o main
@@ -28,5 +32,10 @@ Linux ARM64 uses the `linux-arm64` archive. Keep `REQ_NATIVE_LIB` set when
 running the compiled program. No extra linker flags or separate JSON package
 are needed. Keep the archive's `json/` directory beside `req.mojoc`.
 
-`SOURCE_COMMIT` identifies the exact Req source. The JSON dependency is pinned
-to commit `0bae1f3815d249efa6cb0a3483eb6658700635e5` (0.4.1) in `pixi.lock`.
+`SOURCE_COMMIT` identifies the exact Req source in release archives.
+The JSON pins in `pixi.lock` are compiler-specific.
+
+| Mojo | JSON | Source commit |
+| --- | --- | --- |
+| 1.1.0 | 0.4.1 | `0bae1f3815d249efa6cb0a3483eb6658700635e5` |
+| 1.2.0 | 0.4.2 | `c6016ca12ccccf3a06ab93a4eecacf884a2de864` |

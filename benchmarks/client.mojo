@@ -68,7 +68,9 @@ def worker(index: c_long) abi("C") -> c_int:
                 if not first:
                     first = connection
                 reused = reused and connection == first
-            except:
+            except error:
+                if errors == 0:
+                    print("request_error", index, error)
                 errors += 1
             external_call["bench_leave", NoneType]()
             if sampled:

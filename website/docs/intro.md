@@ -12,7 +12,7 @@ A simple, native HTTP client for Mojo.
 - File uploads without whole-file buffering.
 - Basic/Bearer authentication and connect/read/write/pool timeouts.
 - Redirect history, prepared next requests, and response timing.
-- Streaming bytes, text, and lines, plus incremental gzip/deflate decoding.
+- Streaming bytes, text, and lines, plus incremental gzip/deflate/Brotli/Zstandard decoding.
 - Request/response hooks and injectable HTTP, mock, and custom transports.
 
 Start with [installation](./getting-started.md), then
@@ -27,8 +27,7 @@ default to five seconds. Redirects, HTTP/2, and environment configuration
 (`trust_env`) are opt-in. HTTP 4xx/5xx returns normally until
 `raise_for_status()`.
 
-Clients are for single-threaded use. Async, HTTP/3, configurable application
-retries, and a total request deadline are not provided. Cookie handling has no
+Clients are single-threaded. [Retries, batches and transfers](./transfers.md) covers concurrent requests, SSE, NDJSON, downloads and cancellation. Async and HTTP/3 are outside the current API. Cookie handling has no
 public-suffix database and supports IMF-fixdate Expires values.
 
 CI runs tests, precompilation, and isolated consumer checks on Linux x86-64,

@@ -9,6 +9,7 @@ Import the public API from `req`. Each page explains signatures, parameters, ret
 ## Choose an API for your task
 
 - [HTTP Functions](./api/http.md) — Send requests and start streams.
+- [Retries, batches and transfers](./transfers.md)
 - [Client](./api/client.md) — Reuse connections, apply defaults, and prepare/send requests.
 - [Request](./api/request.md) — Represent and validate an outgoing request.
 - [Response](./api/response.md) — Inspect metadata and redirect history, iterate bodies, handle status, and close streams.

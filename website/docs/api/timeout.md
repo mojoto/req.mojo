@@ -22,8 +22,7 @@ Configure independent phase timeouts in seconds. Timeout() sets connect/read/wri
 Timeout(seconds) sets the same positive finite Float64 for all four.
 The keyword constructor sets phases independently; each accepts Optional[Float64]
 and None disables just that phase. Zero, negative, NaN, and infinity raise
-InvalidRequest. These are phase timeouts, not a total wall-clock deadline for
-all redirects and response processing together.
+InvalidRequest. Set `total` to share one deadline across retries, redirects and reads. It defaults to None.
 
 ```text
 def __init__(out self)
@@ -37,6 +36,9 @@ def __init__(
     imm read: Optional[Float64] = 5.0,
     imm write: Optional[Float64] = 5.0,
     pool: Optional[Float64] = 5.0,
+    total: Optional[Float64] = None,
+    cancel: Optional[CancelToken] = None,
+    progress: Optional[ProgressHook] = None,
 ) raises HTTPError
 ```
 
@@ -50,7 +52,7 @@ def disabled() -> Self
 
 ## `validate`
 
-Recheck the four public fields after modification. Each must be None or a finite positive Float64. Returns no value; invalid values raise InvalidRequest. Clients call this when configuring and sending, so mutation does not bypass timeout checks.
+Recheck the five timeout fields after modification. Each must be None or a finite positive Float64. Returns no value; invalid values raise InvalidRequest. Clients call this when configuring and sending, so mutation does not bypass timeout checks.
 
 ```text
 def validate(self) raises HTTPError
@@ -65,6 +67,7 @@ connect: Optional[Float64]
 read: Optional[Float64]
 write: Optional[Float64]
 pool: Optional[Float64]
+total: Optional[Float64]
 ```
 
 `pool` limits waits for connection or HTTP/2 stream capacity and raises `PoolTimeout`; see [Limits](./limits.md).

@@ -17,12 +17,18 @@ struct HTTPTransport(BaseTransport):
     var _ca_path: String
     var _proxy: Optional[String]
     var _trust_env: Bool
+    var _cert: String
+    var _key: String
+    var _unix_socket: String
 
     def __init__(
         out self,
         *,
         verify: Bool = True,
         ca_file: Optional[String] = None,
+        cert: String = "",
+        key: String = "",
+        unix_socket: String = "",
         proxy: Optional[String] = None,
         trust_env: Bool = False,
         limits: Limits = Limits(),
@@ -30,6 +36,26 @@ struct HTTPTransport(BaseTransport):
         http2: Bool = False,
     ) raises HTTPError:
         self._pool = None
+        self._cert = cert
+        self._key = key
+        self._unix_socket = unix_socket
+        if (
+            (key and not cert)
+            or "\x00" in cert
+            or "\x00" in key
+            or "\x00" in unix_socket
+        ):
+            raise HTTPError(
+                ErrorKind.InvalidRequest,
+                "Invalid certificate, key or socket path",
+            )
+        if unix_socket and (
+            proxy or trust_env or not unix_socket.startswith("/")
+        ):
+            raise HTTPError(
+                ErrorKind.InvalidRequest,
+                "Unix sockets require an absolute path and direct routing",
+            )
         self._verify = verify
         self._ca_file = ca_file
         self._ca_path = String()
@@ -87,8 +113,24 @@ struct HTTPTransport(BaseTransport):
     ) raises HTTPError -> Response:
         if self.is_closed():
             raise HTTPError(ErrorKind.ClientClosed, "Transport is closed")
+        return Response.from_stream(self._start(request, timeout), request)
+
+    def _start(
+        self,
+        request: Request,
+        timeout: Timeout,
+        *,
+        wait: Bool = True,
+        prefetch: Bool = False,
+    ) raises HTTPError -> CurlStream:
+        if not self._pool:
+            raise HTTPError(ErrorKind.ClientClosed, "Transport is closed")
         timeout.validate()
 
+        # libcurl invokes the producer inside curl_multi_perform. Pumping
+        # that same multi handle recursively would invalidate the transfer.
+        if request.body:
+            request.body.value()._check_source_pool(self._pool.value()[].handle)
         var headers = String()
         for pair in request.headers._items._pairs:
             headers += pair[0] + (";" if not pair[1] else ": " + pair[1]) + "\n"
@@ -103,7 +145,7 @@ struct HTTPTransport(BaseTransport):
             environment_no_proxy() if self._trust_env
             and not self._proxy else String()
         )
-        var source = CurlStream(
+        return CurlStream(
             self._pool,
             request.method,
             String(request.url),
@@ -116,5 +158,9 @@ struct HTTPTransport(BaseTransport):
             proxy=proxy,
             no_proxy=no_proxy,
             ca_path=self._ca_path,
+            cert=self._cert,
+            key=self._key,
+            unix_socket=self._unix_socket,
+            wait=wait,
+            prefetch=prefetch,
         )
-        return Response.from_stream(source^, request)
