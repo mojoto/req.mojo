@@ -210,6 +210,15 @@ def test_raw_leading_dot() raises:
     )
 
 
+def test_repeated_escaped_path_and_query() raises:
+    for count in range(12, 18):
+        var escaped = "%20" * count
+        for prefix in ["http://example.com/", "http://example.com/?"]:
+            var text = prefix + escaped
+            for _ in range(4):
+                assert_equal(String(URL(text)), text)
+
+
 def test_query_existing_escape() raises:
     assert_equal(
         String(URL("http://webservice?u=phrase%20with%20spaces")),

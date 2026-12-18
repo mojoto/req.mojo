@@ -54,7 +54,7 @@ def test_iter_bytes_cached_can_repeat() raises:
     for _ in range(2):
         var chunks = List[Bytes]()
         for chunk in response.iter_bytes(3):
-            chunks.append(chunk^)
+            chunks.append(chunk.copy())
         assert_equal(
             chunks, [encode_utf8("abc"), encode_utf8("def"), encode_utf8("g")]
         )
@@ -127,7 +127,7 @@ def test_iter_bytes_break_leaves_stream_open() raises:
     var response = _response([encode_utf8("abcdef")])
     var first = Bytes()
     for chunk in response.iter_bytes(2):
-        first = chunk^
+        first = chunk.copy()
         break
     assert_equal(first, encode_utf8("ab"))
     assert_true(not response.is_closed())

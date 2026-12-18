@@ -1,5 +1,6 @@
 """Persistent synchronous HTTP clients and request policy."""
 
+from std.iter import StopIteration
 from std.memory import Pointer
 from std.origin import Origin
 from ._models import Request, Response, Headers, ResponseHistory
@@ -52,7 +53,9 @@ struct BatchResults(Movable, Sized):
 
     def __getitem__(
         ref self, index: Int
-    ) raises HTTPError -> ref[origin_of(self._items)] BatchResult:
+    ) raises HTTPError -> ref[
+        origin_of(self._items.unsafe_ptr()[])
+    ] BatchResult:
         var offset = index if index >= 0 else len(self) + index
         if offset < 0 or offset >= len(self):
             raise HTTPError(
@@ -60,8 +63,8 @@ struct BatchResults(Movable, Sized):
             )
         return self._items.unsafe_ptr()[unsafe_offset=offset]
 
-    def __iter__(self) -> _BatchIterator[origin_of(self._items)]:
-        return _BatchIterator[origin_of(self._items)](
+    def __iter__(self) -> _BatchIterator[origin_of(self._items.unsafe_ptr()[])]:
+        return _BatchIterator[origin_of(self._items.unsafe_ptr()[])](
             self._items.unsafe_ptr(), len(self), 0
         )
 
@@ -78,7 +81,9 @@ struct _BatchIterator[o: Origin[mut=False]](Movable):
     def __has_next__(self) -> Bool:
         return self._index < self._length
 
-    def __next__(mut self) -> ref[Self.o] BatchResult:
+    def __next__(mut self) raises StopIteration -> ref[Self.o] BatchResult:
+        if not self.__has_next__():
+            raise StopIteration()
         self._index += 1
         return self._items[unsafe_offset=self._index - 1]
 

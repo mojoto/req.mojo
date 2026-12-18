@@ -32,7 +32,7 @@ pixi workspace channel add --prepend https://repo.prefix.dev/modular-community
 pixi add req
 ```
 
-Req 0.3.0 支持 Mojo **1.1.0** 和 **1.2.0**。上述命令安装频道中可用的版本。
+Req 源码支持 Mojo **1.3.0**（默认）、**1.2.0** 和 **1.1.0**。预编译包以频道实际提供的版本为准。
 Pixi 会安装匹配的编译器、libcurl 和 zlib，
 以及 Req 的预编译模块、CPU JSON 模块和原生共享库。
 Req 自动从当前 Pixi 环境加载原生传输层，无需构建 C 库或添加链接参数。
@@ -76,9 +76,10 @@ pixi run ./main
 ```bash
 make install-hooks  # 安装提交前格式化 hook（每次克隆后执行一次）
 make test    # 运行测试
-make PIXI_ENV=mojo12 build  # 使用 Mojo 1.2.0 重新构建
 make format  # 格式化代码
-make build   # 构建包
+make build   # 使用 Mojo 1.3.0 构建包
+make PIXI_ENV=mojo12 build  # 使用 Mojo 1.2.0 重新构建
+make PIXI_ENV=mojo11 build  # 使用 Mojo 1.1.0 重新构建
 ```
 
 hook 在每次提交前执行 `make format`。如果格式化修改了文件，请检查并重新暂存后再提交；hook 不会自动暂存文件。

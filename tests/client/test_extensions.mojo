@@ -445,6 +445,7 @@ def test_fragmented_events_and_invalid_json_lines() raises:
     try:
         for row in bad.iter_json_lines():
             count += row.int_value()
+        bad.raise_for_stream_error()
     except error:
         failed = (
             error.kind == req.ErrorKind.JSONDecodeError
@@ -452,6 +453,20 @@ def test_fragmented_events_and_invalid_json_lines() raises:
         )
     assert_equal(count, 1)
     assert_true(failed)
+
+
+def test_context_propagates_late_json_line_error() raises:
+    var response = req.Response(
+        200,
+        request=req.Request("GET", "https://example.test"),
+        content=req.encode_utf8("1\ninvalid\n"),
+    )
+    var count = 0
+    with assert_raises(contains="line 2"):
+        with response^ as context:
+            for row in context.iter_json_lines():
+                count += row.int_value()
+    assert_equal(count, 1)
 
 
 def test_wrong_download_range_preserves_original_and_partial() raises:

@@ -2,6 +2,7 @@
 
 from json.reflection import serialize_value, deserialize_value
 from json.value.value import ValueArrayIter
+from std.iter import StopIteration
 from std.origin import Origin
 from json import loads, dumps, Value, Null, check_no_unpaired_surrogates
 from std.math import isfinite
@@ -227,5 +228,7 @@ struct _JSONIterator[o: Origin[mut=False]](Movable):
     def __has_next__(self) -> Bool:
         return self._items.__has_next__()
 
-    def __next__(mut self) -> JSONValue:
+    def __next__(mut self) raises StopIteration -> JSONValue:
+        if not self.__has_next__():
+            raise StopIteration()
         return JSONValue(self._items.__next__())

@@ -1207,7 +1207,9 @@ static int64_t read_decoded(Transfer *t, int index, unsigned char *buffer, size_
                 stream->next_in = decoder->input;
                 stream->avail_in = (uInt)n;
             }
-            if (decoder->coding != GZIP || inflateReset2(stream, MAX_WBITS + 16) != Z_OK) return -14;
+            /* All gzip members use the same window. On Linux the versioned
+               inflateReset2 can bind to a different zlib than Mojo's inflateInit2. */
+            if (decoder->coding != GZIP || inflateReset(stream) != Z_OK) return -14;
             decoder->ended = 0;
         }
         uInt available = stream->avail_in;

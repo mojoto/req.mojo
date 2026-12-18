@@ -23,7 +23,14 @@ Linux 下为 `build/libreq_curl.so`，macOS 下为 `build/libreq_curl.dylib`。
 在仓库根目录运行示例：`pixi run mojo -I . main.mojo`。
 Req 自动从 `build/` 加载共享库，无需添加链接参数。
 如果在其他目录启动编译好的程序，可通过 `REQ_NATIVE_LIB` 指定共享库的绝对路径。
-默认环境使用 Mojo 1.1.0 和 JSON 0.4.1。`mojo12` 环境使用 Mojo 1.2.0 和 JSON 0.4.2。
+
+| Pixi 环境 | Mojo | JSON |
+| --- | --- | --- |
+| `default` | 1.3.0 | 0.4.3 |
+| `mojo12` | 1.2.0 | 0.4.2 |
+| `mojo11` | 1.1.0 | 0.4.1 |
+
+以 Mojo 1.2.0 为例，运行以下命令构建和测试。
 
 ```sh
 pixi install --locked -e mojo12
@@ -32,7 +39,7 @@ make PIXI_ENV=mojo12 test build test-package test-docs
 pixi run -e mojo12 mojo -I . main.mojo
 ```
 
-两个环境共用 `build/` 目录，请依次构建。预编译模块不能跨版本加载，切换编译器后需要重新构建。
+三个环境共用 `build/` 目录，请依次构建。预编译模块不能跨版本加载，切换编译器后需要重新构建。
 
 ## 测试和构建
 

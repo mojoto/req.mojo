@@ -211,9 +211,11 @@ struct CookieJar(ImplicitlyCopyable):
                 continue
             var domain = url.host()
             var path = String("/")
-            var slash = url.path().rfind("/")
-            if slash > 0:
-                path = String(url.path()[byte=0:slash])
+            var request_path = url.path()
+            for i in range(request_path.byte_length() - 1, 0, -1):
+                if Int(request_path.as_bytes()[i]) == ord("/"):
+                    path = String(request_path[byte=0:i])
+                    break
             var secure = False
             var host_only = True
             var valid = True

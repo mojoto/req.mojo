@@ -76,14 +76,16 @@ def test_cookies_multiple_set() raises:
 
 def test_cookie_default_path() raises:
     var jar = CookieJar()
-    jar.extract(
-        Headers({"Set-Cookie": "a=one"}), URL("https://example.com/api/login")
-    )
+    var headers = Headers({"Set-Cookie": "a=one"})
+    jar.extract(headers, URL("https://example.com/api/v1/login"))
     assert_equal(
-        jar.header(URL("https://example.com/api/users")).value(), "a=one"
+        jar.header(URL("https://example.com/api/v1/users")).value(), "a=one"
     )
-    assert_true(not jar.header(URL("https://example.com/apix")))
-    assert_true(not jar.header(URL("https://sub.example.com/api/users")))
+    assert_true(not jar.header(URL("https://example.com/api/v2/users")))
+    assert_true(not jar.header(URL("https://example.com/api/v1x")))
+    assert_true(not jar.header(URL("https://sub.example.com/api/v1/users")))
+    jar.extract(headers, URL("https://example.com/login"))
+    assert_equal(jar.header(URL("https://example.com/")).value(), "a=one")
 
 
 def test_cookie_expiry_precedence() raises:

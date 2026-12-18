@@ -34,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
-        pixi_env: [default, mojo12]
+        pixi_env: [default, mojo11, mojo12]
         include:
           - os: ubuntu-24.04
             platform: linux-x86_64
@@ -144,7 +144,7 @@ jobs:
           SOURCE_COMMIT: ${{ needs.build.outputs.source_commit }}
         run: |
           archives=(*.tar.gz)
-          test "${#archives[@]}" -eq 6
+          test "${#archives[@]}" -eq 9
           for archive in *.tar.gz; do
             commit=$(tar -xOf "$archive" "${archive%.tar.gz}/SOURCE_COMMIT")
             test "$commit" = "$SOURCE_COMMIT"

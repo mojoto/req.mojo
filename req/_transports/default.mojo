@@ -7,7 +7,7 @@ from .._types import Bytes
 from .._control import _Control, _report, Timings
 from .._config import Timeout, Limits
 from .._body import RequestBody
-from ._library import NativePool, Pool
+from ._library import NativePool, Pool, _CReadOrigin
 from .._streams import SyncByteStream
 
 
@@ -37,7 +37,11 @@ def _c_string(
     # a real NUL terminator even when there are no bytes to copy.
     if not value:
         value = String()
-    return value.as_c_string_span().ptr()
+    return (
+        value.as_c_string_span()
+        .ptr()
+        .unsafe_origin_cast[ImmOrigin(origin_of(value))]()
+    )
 
 
 struct CurlStream(SyncByteStream):
@@ -86,24 +90,22 @@ struct CurlStream(SyncByteStream):
         var transfer_new = pool.value()[].transfer_new
         self.handle = transfer_new(
             pool.value()[].handle,
-            method.as_c_string_span()
-            .ptr()
-            .unsafe_origin_cast[ImmutAnyOrigin](),
-            url.as_c_string_span().ptr().unsafe_origin_cast[ImmutAnyOrigin](),
-            _c_string(headers).unsafe_origin_cast[ImmutAnyOrigin](),
-            raw_pointer.unsafe_origin_cast[ImmutAnyOrigin](),
+            method.as_c_string_span().ptr().unsafe_origin_cast[_CReadOrigin](),
+            url.as_c_string_span().ptr().unsafe_origin_cast[_CReadOrigin](),
+            _c_string(headers).unsafe_origin_cast[_CReadOrigin](),
+            raw_pointer.unsafe_origin_cast[_CReadOrigin](),
             c_size_t(len(content.value()) if content else 0),
             c_int(Bool(content)),
             _seconds(timeout.connect),
             _seconds(timeout.read),
             _seconds(timeout.write),
             c_int(verify),
-            _c_string(ca).unsafe_origin_cast[ImmutAnyOrigin](),
+            _c_string(ca).unsafe_origin_cast[_CReadOrigin](),
             upload_handle,
             _seconds(timeout.pool),
-            _c_string(proxy).unsafe_origin_cast[ImmutAnyOrigin](),
-            _c_string(no_proxy).unsafe_origin_cast[ImmutAnyOrigin](),
-            _c_string(ca_path).unsafe_origin_cast[ImmutAnyOrigin](),
+            _c_string(proxy).unsafe_origin_cast[_CReadOrigin](),
+            _c_string(no_proxy).unsafe_origin_cast[_CReadOrigin](),
+            _c_string(ca_path).unsafe_origin_cast[_CReadOrigin](),
         )
         if not self.handle:
             raise HTTPError(
@@ -120,9 +122,9 @@ struct CurlStream(SyncByteStream):
             _seconds(timeout.total),
             control,
             _report,
-            _c_string(cert).unsafe_origin_cast[ImmutAnyOrigin](),
-            _c_string(key).unsafe_origin_cast[ImmutAnyOrigin](),
-            _c_string(unix_socket).unsafe_origin_cast[ImmutAnyOrigin](),
+            _c_string(cert).unsafe_origin_cast[_CReadOrigin](),
+            _c_string(key).unsafe_origin_cast[_CReadOrigin](),
+            _c_string(unix_socket).unsafe_origin_cast[_CReadOrigin](),
             c_int(prefetch),
         )
         if wait:
@@ -149,9 +151,7 @@ struct CurlStream(SyncByteStream):
     def headers(self) raises HTTPError -> String:
         var address = self._pool.value()[].header_data(self.handle)
         var size = self._pool.value()[].header_size(self.handle)
-        var pointer = Pointer[UInt8, ImmutAnyOrigin](
-            unsafe_from_address=address
-        )
+        var pointer = Pointer[UInt8, _CReadOrigin](unsafe_from_address=address)
         try:
             return String(from_utf8=Span(unsafe_ptr=pointer, length=size))
         except:
@@ -218,7 +218,7 @@ struct CurlStream(SyncByteStream):
                     ErrorKind.ResponseTooLarge, "Response byte limit exceeded"
                 )
             # Copy the borrowed block before another call can drive the pool.
-            var pointer = Pointer[UInt8, ImmutAnyOrigin](
+            var pointer = Pointer[UInt8, _CReadOrigin](
                 unsafe_from_address=address
             )
             content.extend(Span(unsafe_ptr=pointer, length=count))

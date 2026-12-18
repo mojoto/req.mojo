@@ -49,12 +49,13 @@ def discovery_source(tests):
 
 def execution_report(tests, output):
     outcomes = {}
+    # Mojo 1.3 prints lowercase statuses. Earlier versions use uppercase.
     for status, name in re.findall(
-        r"^\s*(PASS|FAIL|SKIP)\s+\[[^\]]*\]\s+(\w+)\s*$", output, re.MULTILINE
+        r"^\s*(PASS|FAIL|SKIP)\s+\[[^\]]*\]\s+(\w+)\s*$", output, re.MULTILINE | re.IGNORECASE
     ):
         if name in outcomes:
             raise ValueError(f"Duplicate execution result: {name}")
-        outcomes[name] = {"PASS": "passed", "FAIL": "failed", "SKIP": "skipped"}[status]
+        outcomes[name] = {"pass": "passed", "fail": "failed", "skip": "skipped"}[status.lower()]
     cases = [
         {"name": test["name"], "source": test["path"],
          "status": outcomes.get(test["name"], "not_run")}

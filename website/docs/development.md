@@ -26,8 +26,14 @@ From the repository root, run an example with `pixi run mojo -I . main.mojo`.
 Req finds the shared library in `build/`; no linker flags are needed.
 For a binary launched from another directory, set `REQ_NATIVE_LIB` to the
 absolute path of the shared library.
-The default Pixi environment pairs Mojo 1.1.0 with JSON 0.4.1.
-Use the `mojo12` environment for Mojo 1.2.0 and JSON 0.4.2.
+
+| Pixi environment | Mojo | JSON |
+| --- | --- | --- |
+| `default` | 1.3.0 | 0.4.3 |
+| `mojo12` | 1.2.0 | 0.4.2 |
+| `mojo11` | 1.1.0 | 0.4.1 |
+
+The following commands build and test Req with Mojo 1.2.0.
 
 ```sh
 pixi install --locked -e mojo12
@@ -36,7 +42,7 @@ make PIXI_ENV=mojo12 test build test-package test-docs
 pixi run -e mojo12 mojo -I . main.mojo
 ```
 
-Both builds write to `build/`. Run them in sequence. Rebuild the package when
+All environments write to `build/`. Run them in sequence. Rebuild the package when
 switching compilers because the precompiled modules are version-specific.
 
 ## Tests and builds

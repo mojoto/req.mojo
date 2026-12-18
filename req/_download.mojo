@@ -5,7 +5,7 @@ from std.memory import Pointer
 from ._models import Request, Response
 from ._types import Bytes
 from ._exceptions import HTTPError, ErrorKind
-from ._transports._library import _load_library, _symbol
+from ._transports._library import _CReadOrigin, _load_library, _symbol
 
 
 def _failed(message: String) -> HTTPError:
@@ -38,8 +38,8 @@ struct _Download(Movable):
         )
         var start = _symbol[
             def(
-                Pointer[c_char, ImmutAnyOrigin],
-                Pointer[c_char, ImmutAnyOrigin],
+                Pointer[c_char, _CReadOrigin],
+                Pointer[c_char, _CReadOrigin],
                 c_int,
                 Pointer[Int, MutAnyOrigin],
                 Pointer[UInt8, MutAnyOrigin],
@@ -51,8 +51,8 @@ struct _Download(Movable):
         self._offset = 0
         self._validator = String()
         self._handle = start(
-            path.as_c_string_span().ptr().unsafe_origin_cast[ImmutAnyOrigin](),
-            url.as_c_string_span().ptr().unsafe_origin_cast[ImmutAnyOrigin](),
+            path.as_c_string_span().ptr().unsafe_origin_cast[_CReadOrigin](),
+            url.as_c_string_span().ptr().unsafe_origin_cast[_CReadOrigin](),
             c_int(resume),
             Pointer(to=self._offset).unsafe_origin_cast[MutAnyOrigin](),
             validator.unsafe_ptr().unsafe_origin_cast[MutAnyOrigin](),
@@ -115,11 +115,11 @@ struct _Download(Movable):
         ):
             tag = String()
         var reset = _symbol[
-            def(Int, Pointer[c_char, ImmutAnyOrigin]) thin abi("C") -> c_int
+            def(Int, Pointer[c_char, _CReadOrigin]) thin abi("C") -> c_int
         ](self._library, "req_download_reset")
         if not reset(
             self._handle,
-            tag.as_c_string_span().ptr().unsafe_origin_cast[ImmutAnyOrigin](),
+            tag.as_c_string_span().ptr().unsafe_origin_cast[_CReadOrigin](),
         ):
             raise _failed("Cannot prepare temporary download file")
         if "Content-Length" in response.headers:

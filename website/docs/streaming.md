@@ -73,6 +73,13 @@ reconstruct original compressed bytes for `iter_raw()`. Do not restart live
 stream iterators or mix raw and decoded reads. Breaking a loop does not close
 the response; use a context or explicit `close()`.
 
+Use `with` when iterating a live response. On Mojo 1.3, a read or decode
+failure after the first item ends the `for` loop. The response rethrows
+the original `HTTPError` on context exit. Outside a context, call
+`response.raise_for_stream_error()` after the loop before treating the
+result as complete. To receive errors at the failing read on every compiler,
+call the iterator's `next_chunk()` until it returns `None`.
+
 ```mojo
 import req
 

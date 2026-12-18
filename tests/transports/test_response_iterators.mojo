@@ -163,6 +163,24 @@ def test_iterators_decode_failure_releases_pool_slot() raises:
     assert_equal(client.get("/empty").status_code, 204)
 
 
+def test_iter_bytes_limit_after_first_chunk() raises:
+    var client = Client(base_url=getenv("REQ_TEST_URL"))
+    var response = client.stream("GET", "/gzip", max_response_bytes=3)
+    var received = 0
+    var caught = False
+    try:
+        for chunk in response.iter_bytes(3):
+            received += len(chunk)
+        response.raise_for_stream_error()
+    except error:
+        caught = error.kind == ErrorKind.ResponseTooLarge
+        assert_equal(error.method.value(), "GET")
+        assert_equal(error.url.value(), getenv("REQ_TEST_URL") + "/gzip")
+    assert_equal(received, 3)
+    assert_true(caught)
+    assert_true(response.is_closed())
+
+
 def test_iterators_http2_protocol_failure_propagates() raises:
     var client = Client(
         http2=True,

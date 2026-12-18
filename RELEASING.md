@@ -10,19 +10,24 @@ GitHub Release until the release is explicitly authorized.
    and both release drafts in `.github/release-notes/` aligned.
    Release notes describe installation, runnable usage, defaults, and upgrade
    behavior; they are not pages in the user documentation site.
-2. Run `make test build test-package test-docs` and `make doc-build`.
-   Repeat the package checks with `make PIXI_ENV=mojo12 test-deps` and
-   `make PIXI_ENV=mojo12 test build test-package test-docs`. The two environments
-   share an output directory. Preserve each archive before switching compilers.
+2. Run `make doc-build` and check all three compiler environments in sequence.
+   They share `build/`, so preserve each archive before switching compilers.
+
+   ```sh
+   for env in mojo11 mojo12 default; do
+     make PIXI_ENV="$env" test-deps test build test-package test-docs || exit 1
+   done
+   ```
+
    Complete documentation examples compile without contacting external sites.
 3. Push the preparation branch and open a draft PR. The test and package workflows
    cover Linux x86-64, Linux ARM64, and macOS ARM64; the documentation workflow
    builds both locales without deploying PRs.
-4. Require all six package jobs and the bundle job on the same preparation
+4. Require all nine package jobs and the bundle job on the same preparation
    commit. Each package job runs tests, precompiles the module, verifies isolated
    consumers, and repeats consumer tests after extracting its archive.
-   The `release-bundle` CI artifact contains six `.tar.gz` archives
-   (three platforms for each of Mojo 1.1.0 and 1.2.0) and a
+   The `release-bundle` CI artifact contains nine `.tar.gz` archives
+   (three platforms for each of Mojo 1.1.0, 1.2.0, and 1.3.0) and a
    verified `SHA256SUMS` and `SOURCE_COMMIT`. Each archive includes the CPU JSON
    modules and their license/notices; consumer tests restrict the compiler's
    import path so a development dependency cannot mask a missing module.
@@ -47,7 +52,7 @@ GitHub Release until the release is explicitly authorized.
 1. Confirm the release commit and community source pin match the intended source.
    If the source or recipe changes, repeat the relevant validation.
 2. Create the version tag only after approval. The tag workflow checks the
-   manifest version, builds and verifies all six archives, and publishes with
+   manifest version, builds and verifies all nine archives, and publishes with
    the prepared English notes. It does not use generated commit lists as notes.
 3. Merge the reviewed community recipe when publication is authorized. Verify
    real installation in fresh workspaces on all three platforms, including

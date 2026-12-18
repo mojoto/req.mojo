@@ -56,7 +56,7 @@ def main() raises:
         raise Error("Expected an unavailable HTTP/2 backend error")
     if getenv("REQ_EXPECT_LOAD_ERROR"):
         try:
-            var client = req.Client()
+            _ = req.Client()
         except error:
             assert_equal(error.kind, req.ErrorKind.ConnectError)
             assert_true(

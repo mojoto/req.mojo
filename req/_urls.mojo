@@ -29,7 +29,7 @@ def _validate_url_text(text: String) raises HTTPError:
 
 
 def _url_component(
-    text: String, *, query: Bool = False
+    text: StringSpan, *, query: Bool = False
 ) raises HTTPError -> String:
     var unchanged = True
     for byte in text.as_bytes():
@@ -41,8 +41,9 @@ def _url_component(
             unchanged = False
             break
     if unchanged:
-        return text
-    var result = String()
+        return String(text)
+    var result = List[UInt8](capacity=text.byte_length())
+    var digits = "0123456789ABCDEF"
     var i = 0
     while i < text.byte_length():
         var c = Int(text.as_bytes()[i])
@@ -57,7 +58,7 @@ def _url_component(
                 raise HTTPError(
                     ErrorKind.InvalidURL, "Invalid percent escape in URL"
                 )
-            result += String(text[byte = i : i + 3])
+            result.extend(text.as_bytes()[i : i + 3])
             i += 3
         elif (
             c > 127
@@ -65,17 +66,15 @@ def _url_component(
             or c == 34
             or c in [60, 62, 96, 123, 124, 125, 94]
         ):
-            var digits = String("0123456789ABCDEF")
-            result += (
-                "%"
-                + String(digits[byte = c // 16 : c // 16 + 1])
-                + String(digits[byte = c % 16 : c % 16 + 1])
-            )
+            result.append(37)
+            result.append(digits.as_bytes()[c // 16])
+            result.append(digits.as_bytes()[c % 16])
             i += 1
         else:
-            result += String(text[byte = i : i + 1])
+            result.append(text.as_bytes()[i])
             i += 1
-    return result^
+    # Every non-ASCII byte was percent-encoded above.
+    return String(unsafe_from_utf8=Span(result))
 
 
 def _remove_dot_segments(path: String) -> String:
@@ -128,7 +127,7 @@ struct URL(Equatable, ImplicitlyCopyable, Writable):
             raise HTTPError(
                 ErrorKind.InvalidURL, "Only HTTP and HTTPS URLs are supported"
             )
-        if not String(text[byte = colon + 1 :]).startswith("//"):
+        if not text[byte = colon + 1 :].startswith("//"):
             raise HTTPError(ErrorKind.InvalidURL, "URL is missing an authority")
         var start = colon + 3
         var end = text.byte_length()
@@ -172,22 +171,26 @@ struct URL(Equatable, ImplicitlyCopyable, Writable):
             self._host = String(authority[byte=0:separator]).lower()
             if self._host.byte_length() == 0:
                 raise HTTPError(ErrorKind.InvalidURL, "URL host is empty")
+            var dots = 0
+            var digits = 0
+            var ipv4 = True
             for byte in self._host.as_bytes():
                 var c = Int(byte)
-                if not (48 <= c <= 57 or 97 <= c <= 122 or c in [45, 46]):
+                if 48 <= c <= 57:
+                    digits += 1
+                elif c == 46:
+                    if digits == 0:
+                        ipv4 = False
+                    dots += 1
+                    digits = 0
+                elif 97 <= c <= 122 or c == 45:
+                    ipv4 = False
+                else:
                     raise HTTPError(
                         ErrorKind.InvalidURL,
                         "Host must be an ASCII hostname or IP address",
                     )
-            var octets = self._host.split(".")
-            var ipv4 = len(octets) == 4
-            for octet in octets:
-                if not octet:
-                    ipv4 = False
-                for byte in String(octet).as_bytes():
-                    if not (48 <= Int(byte) <= 57):
-                        ipv4 = False
-            if ipv4:
+            if ipv4 and dots == 3 and digits > 0:
                 var address = List[UInt8](length=4, fill=0)
                 if (
                     external_call["inet_pton", c_int](
@@ -205,7 +208,7 @@ struct URL(Equatable, ImplicitlyCopyable, Writable):
             self._authority = self._host
         if port_start < authority.byte_length():
             var number = 0
-            for byte in String(authority[byte=port_start:]).as_bytes():
+            for byte in authority.as_bytes()[port_start:]:
                 if not (48 <= Int(byte) <= 57) or number > 65535:
                     raise HTTPError(ErrorKind.InvalidURL, "Invalid URL port")
                 number = number * 10 + Int(byte) - 48
@@ -220,13 +223,16 @@ struct URL(Equatable, ImplicitlyCopyable, Writable):
             raise HTTPError(ErrorKind.InvalidURL, "URL port is empty")
         var fragment = find_byte(text, 35, end)
         var question = min(find_byte(text, 63, end), fragment)
-        self._path = _url_component(String(text[byte=end:question]))
+        self._path = _url_component(text[byte=end:question])
         if self._path.byte_length() == 0:
             self._path = "/"
         self._has_query = question < fragment
-        self._query = _url_component(
-            String(text[byte = question + 1 : fragment]), query=True
-        ) if self._has_query else String()
+        if self._has_query:
+            self._query = _url_component(
+                text[byte = question + 1 : fragment], query=True
+            )
+        else:
+            self._query = String()
 
     def scheme(self) -> String:
         return self._scheme
@@ -279,7 +285,8 @@ struct URL(Equatable, ImplicitlyCopyable, Writable):
             for i in range(self._path.byte_length()):
                 if self._path.as_bytes()[i] == 47:
                     last = i + 1
-            path = String(self._path[byte=0:last]) + path
+            var merged_path = String(self._path[byte=0:last]) + path
+            path = merged_path^
         return Self(self.origin() + _remove_dot_segments(path) + query)
 
     def __eq__(self, other: Self) -> Bool:

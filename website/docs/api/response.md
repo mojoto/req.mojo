@@ -217,6 +217,9 @@ with req.stream("GET", "https://example.com") as body:
 `iter_bytes(chunk_size=65536)`, `iter_raw(chunk_size=65536)`,
 `iter_text(chunk_size=65536, encoding=None)`, and `iter_lines(encoding=None)`
 are described in [streaming](../streaming.md).
+After a `for` loop over a response iterator, `raise_for_stream_error()`
+raises any deferred `HTTPError`. Response contexts check this on exit.
+
 Construct a response from a public ByteStream with `Response.from_byte_stream(...)`;
 see [transports and streams](./transports.md) for its signature.
 

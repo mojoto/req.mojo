@@ -5,6 +5,7 @@ from ._control import Timings, _Control
 from ._headers import Headers
 from ._cookies import CookieJar
 from ._exceptions import HTTPError, ErrorKind
+from std.iter import StopIteration
 from std.time import perf_counter_ns
 from ._urls import URL
 from ._types import Bytes
@@ -155,6 +156,7 @@ struct Response(SyncByteStream):
     var _cached: Bool
     var _consumed: Bool
     var _eof: Bool
+    var _stream_error: Optional[HTTPError]
     var _offset: Int
     var _raw_mode: Bool
     var _control: _Control
@@ -190,6 +192,7 @@ struct Response(SyncByteStream):
         self._cached = True
         self._consumed = False
         self._eof = False
+        self._stream_error = None
         self._offset = 0
         self._raw_mode = False
         self._control = _Control()
@@ -559,8 +562,14 @@ struct Response(SyncByteStream):
             self.cookies,
         )
 
-    def __exit__(mut self):
+    def raise_for_stream_error(self) raises HTTPError:
+        """Report a read failure that ended a response for-loop."""
+        if self._stream_error:
+            raise self._stream_error.value()
+
+    def __exit__(mut self) raises HTTPError:
         self.close()
+        self.raise_for_stream_error()
 
 
 @fieldwise_init
@@ -660,6 +669,9 @@ struct ResponseContext[origin: Origin[mut=True]](Movable):
     def is_closed(self) -> Bool:
         return self._response[].is_closed()
 
+    def raise_for_stream_error(self) raises HTTPError:
+        self._response[].raise_for_stream_error()
+
     def close(mut self):
         self._response[].close()
 
@@ -682,7 +694,64 @@ def _decode_text(data: Bytes, codec: String) raises HTTPError -> String:
     )
 
 
-struct _ByteIterator[o: Origin[mut=True]](Movable):
+# Mojo 1.3 removed the __has_next__ loop protocol in the same release
+# that changed String.find to return Optional[Int].
+comptime _NEXT_ONLY = type_of(String().find("")) == Optional[Int]
+
+
+trait _StreamSource(Deinitable, Movable):
+    comptime Item: Movable
+
+    def __has_next__(mut self) raises HTTPError -> Bool:
+        ...
+
+    def _take_ready(mut self) -> Self.Item:
+        ...
+
+    def _record_error(mut self, error: HTTPError):
+        ...
+
+    def __iter__(var self) raises HTTPError -> _StreamLoop[Self]:
+        # Read the first item on loop entry, where HTTPError can propagate.
+        comptime if _NEXT_ONLY:
+            _ = self.__has_next__()
+        return _StreamLoop[Self](self^)
+
+
+@fieldwise_init
+struct _PrefetchLoop[S: _StreamSource](Movable):
+    var source: Self.S
+
+    def __has_next__(mut self) raises HTTPError -> Bool:
+        return self.source.__has_next__()
+
+    def __next__(mut self) -> Self.S.Item:
+        return self.source._take_ready()
+
+
+@fieldwise_init
+struct _NextLoop[S: _StreamSource](Movable):
+    var source: Self.S
+
+    def __next__(mut self) raises StopIteration -> Self.S.Item:
+        # A for-loop treats every exception from __next__ as exhaustion.
+        # Retain late errors for the response context or an explicit check.
+        try:
+            if self.source.__has_next__():
+                return self.source._take_ready()
+        except error:
+            self.source._record_error(error)
+        raise StopIteration()
+
+
+comptime _StreamLoop[S: _StreamSource] = (
+    _NextLoop[S] if _NEXT_ONLY else _PrefetchLoop[S]
+)
+
+
+struct _ByteIterator[o: Origin[mut=True]](_StreamSource):
+    comptime Item = Bytes
+
     var _response: Pointer[Response, Self.o]
     var _size: Int
     var _raw: Bool
@@ -713,15 +782,15 @@ struct _ByteIterator[o: Origin[mut=True]](Movable):
         self._offset = 0
         self._ready = None
 
-    def __iter__(var self) -> Self:
-        return self^
+    def _record_error(mut self, error: HTTPError):
+        self._response[]._stream_error = error
 
     def __has_next__(mut self) raises HTTPError -> Bool:
         if not self._ready:
             self._ready = self._read_next()
         return Bool(self._ready)
 
-    def __next__(mut self) -> Bytes:
+    def _take_ready(mut self) -> Bytes:
         return self._ready.take()
 
     def next_chunk(mut self) raises HTTPError -> Optional[Bytes]:
@@ -799,7 +868,9 @@ def _utf8_prefix(data: Bytes, final: Bool) raises HTTPError -> Int:
     return offset
 
 
-struct _TextIterator[o: Origin[mut=True]](Movable):
+struct _TextIterator[o: Origin[mut=True]](_StreamSource):
+    comptime Item = String
+
     var _bytes: _ByteIterator[Self.o]
     var _size: Int
     var _codec: String
@@ -842,15 +913,15 @@ struct _TextIterator[o: Origin[mut=True]](Movable):
         self._done = False
         self._ready = None
 
-    def __iter__(var self) -> Self:
-        return self^
+    def _record_error(mut self, error: HTTPError):
+        self._bytes._record_error(error)
 
     def __has_next__(mut self) raises HTTPError -> Bool:
         if not self._ready:
             self._ready = self.next_chunk()
         return Bool(self._ready)
 
-    def __next__(mut self) -> String:
+    def _take_ready(mut self) -> String:
         return self._ready.take()
 
     def next_chunk(mut self) raises HTTPError -> Optional[String]:
@@ -894,7 +965,9 @@ struct _TextIterator[o: Origin[mut=True]](Movable):
             raise error
 
 
-struct _LineIterator[o: Origin[mut=True]](Movable):
+struct _LineIterator[o: Origin[mut=True]](_StreamSource):
+    comptime Item = String
+
     var _text: _TextIterator[Self.o]
     var _lines: List[String]
     var _mode: Int
@@ -914,15 +987,15 @@ struct _LineIterator[o: Origin[mut=True]](Movable):
         self._done = False
         self._ready = None
 
-    def __iter__(var self) -> Self:
-        return self^
+    def _record_error(mut self, error: HTTPError):
+        self._text._record_error(error)
 
     def __has_next__(mut self) raises HTTPError -> Bool:
         if not self._ready:
             self._ready = self.next_chunk()
         return Bool(self._ready)
 
-    def __next__(mut self) -> String:
+    def _take_ready(mut self) -> String:
         return self._ready.take()
 
     def next_chunk(mut self) raises HTTPError -> Optional[String]:
@@ -1008,7 +1081,9 @@ struct SSEEvent(ImplicitlyCopyable):
         return JSONValue.parse(self.data)
 
 
-struct _SSEIterator[o: Origin[mut=True]](Movable):
+struct _SSEIterator[o: Origin[mut=True]](_StreamSource):
+    comptime Item = SSEEvent
+
     var _lines: _LineIterator[Self.o]
     var _ready: Optional[SSEEvent]
     var _first: Bool
@@ -1022,15 +1097,15 @@ struct _SSEIterator[o: Origin[mut=True]](Movable):
         self.last_event_id = String()
         self.retry = None
 
-    def __iter__(var self) -> Self:
-        return self^
+    def _record_error(mut self, error: HTTPError):
+        self._lines._record_error(error)
 
     def __has_next__(mut self) raises HTTPError -> Bool:
         if not self._ready:
             self._ready = self.next_chunk()
         return Bool(self._ready)
 
-    def __next__(mut self) -> SSEEvent:
+    def _take_ready(mut self) -> SSEEvent:
         return self._ready.take()
 
     def next_chunk(mut self) raises HTTPError -> Optional[SSEEvent]:
@@ -1083,7 +1158,9 @@ struct _SSEIterator[o: Origin[mut=True]](Movable):
                         pass
 
 
-struct _JSONLines[o: Origin[mut=True]](Movable):
+struct _JSONLines[o: Origin[mut=True]](_StreamSource):
+    comptime Item = JSONValue
+
     var _lines: _LineIterator[Self.o]
     var _ready: Optional[JSONValue]
     var _skip: Bool
@@ -1095,15 +1172,15 @@ struct _JSONLines[o: Origin[mut=True]](Movable):
         self._skip = skip_empty
         self._number = 0
 
-    def __iter__(var self) -> Self:
-        return self^
+    def _record_error(mut self, error: HTTPError):
+        self._lines._record_error(error)
 
     def __has_next__(mut self) raises HTTPError -> Bool:
         if not self._ready:
             self._ready = self.next_chunk()
         return Bool(self._ready)
 
-    def __next__(mut self) -> JSONValue:
+    def _take_ready(mut self) -> JSONValue:
         return self._ready.take()
 
     def next_chunk(mut self) raises HTTPError -> Optional[JSONValue]:
@@ -1138,7 +1215,7 @@ struct ResponseHistory(ImplicitlyCopyable, Sized):
 
     def __getitem__(
         self, index: Int
-    ) raises HTTPError -> ref[origin_of(self._items)] Response:
+    ) raises HTTPError -> ref[origin_of(self._items.unsafe_ptr()[])] Response:
         var offset = index if index >= 0 else len(self._items) + index
         if offset < 0 or offset >= len(self._items):
             raise HTTPError(
@@ -1151,8 +1228,10 @@ struct ResponseHistory(ImplicitlyCopyable, Sized):
     def _append(mut self, var response: Response):
         self._items.append(ArcPointer(response^))
 
-    def __iter__(self) -> _HistoryIterator[origin_of(self._items)]:
-        return _HistoryIterator[origin_of(self._items)](
+    def __iter__(
+        self,
+    ) -> _HistoryIterator[origin_of(self._items.unsafe_ptr()[])]:
+        return _HistoryIterator[origin_of(self._items.unsafe_ptr()[])](
             self._items.unsafe_ptr(), len(self._items), 0
         )
 
@@ -1169,6 +1248,8 @@ struct _HistoryIterator[o: Origin[mut=False]](Movable):
     def __has_next__(self) -> Bool:
         return self._index < self._length
 
-    def __next__(mut self) -> ref[Self.o] Response:
+    def __next__(mut self) raises StopIteration -> ref[Self.o] Response:
+        if not self.__has_next__():
+            raise StopIteration()
         self._index += 1
         return self._items[unsafe_offset=self._index - 1][]

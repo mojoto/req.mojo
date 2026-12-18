@@ -8,24 +8,26 @@ from .._config import Limits
 from .._exceptions import HTTPError, ErrorKind
 
 
+comptime _CReadOrigin = ImmOrigin(MutAnyOrigin)
+
 comptime _TransferNew = def(
     Int,
-    Pointer[c_char, ImmutAnyOrigin],
-    Pointer[c_char, ImmutAnyOrigin],
-    Pointer[c_char, ImmutAnyOrigin],
-    Pointer[UInt8, ImmutAnyOrigin],
+    Pointer[c_char, _CReadOrigin],
+    Pointer[c_char, _CReadOrigin],
+    Pointer[c_char, _CReadOrigin],
+    Pointer[UInt8, _CReadOrigin],
     c_size_t,
     c_int,
     Float64,
     Float64,
     Float64,
     c_int,
-    Pointer[c_char, ImmutAnyOrigin],
+    Pointer[c_char, _CReadOrigin],
     Int,
     Float64,
-    Pointer[c_char, ImmutAnyOrigin],
-    Pointer[c_char, ImmutAnyOrigin],
-    Pointer[c_char, ImmutAnyOrigin],
+    Pointer[c_char, _CReadOrigin],
+    Pointer[c_char, _CReadOrigin],
+    Pointer[c_char, _CReadOrigin],
 ) thin abi("C") -> Int
 
 
@@ -94,9 +96,9 @@ struct NativePool(Movable):
         Float64,
         Int,
         def(Int, Int, Int, Int, Int) thin abi("C") -> c_int,
-        Pointer[c_char, ImmutAnyOrigin],
-        Pointer[c_char, ImmutAnyOrigin],
-        Pointer[c_char, ImmutAnyOrigin],
+        Pointer[c_char, _CReadOrigin],
+        Pointer[c_char, _CReadOrigin],
+        Pointer[c_char, _CReadOrigin],
         c_int,
     ) thin abi("C") -> NoneType
     var timings: def(Int, Pointer[Float64, MutAnyOrigin]) thin abi(

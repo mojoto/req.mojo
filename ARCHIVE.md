@@ -1,13 +1,13 @@
 # Using a release archive
 
 Prefer the community-channel installation in README.md. The platform archives
-are an alternative for an existing Mojo 1.1.0 or 1.2.0 environment. They include
+support existing Mojo 1.1.0, 1.2.0, and 1.3.0 environments. They include
 `req.mojoc`, the native transport, the matching CPU JSON modules, and JSON's MIT
 license and upstream notices under `licenses/json/`. The optional GPU modules
 and simdjson backend binaries are not included; Req uses the native CPU parser.
 
 Run `pixi run mojo --version` and choose the archive with that exact compiler
-version. Mojo 1.1.0 and 1.2.0 cannot load each other's precompiled modules.
+version. Rebuild from source if the release has no matching archive.
 Install libcurl 7.85 or later and zlib in your Pixi environment.
 For Brotli and Zstandard response decoding, run `pixi add libbrotlidec zstd`.
 The bridge detects these optional shared libraries at runtime.
@@ -39,3 +39,4 @@ The JSON pins in `pixi.lock` are compiler-specific.
 | --- | --- | --- |
 | 1.1.0 | 0.4.1 | `0bae1f3815d249efa6cb0a3483eb6658700635e5` |
 | 1.2.0 | 0.4.2 | `c6016ca12ccccf3a06ab93a4eecacf884a2de864` |
+| 1.3.0 | 0.4.3 | `ba7d7ef588851c69b01ad0fd45021f5b926c05c0` |

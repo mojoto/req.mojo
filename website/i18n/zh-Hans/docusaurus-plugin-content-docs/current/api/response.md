@@ -213,6 +213,9 @@ with req.stream("GET", "https://example.com") as body:
 `iter_bytes(chunk_size=65536)`、`iter_raw(chunk_size=65536)`、
 `iter_text(chunk_size=65536, encoding=None)`、`iter_lines(encoding=None)`
 见[流式响应](../streaming.md)。
+用 `for` 遍历响应后，调用 `raise_for_stream_error()` 可抛出循环中暂存的
+`HTTPError`。退出响应上下文时会自动检查。
+
 通过 `Response.from_byte_stream(...)` 从公开 ByteStream 创建响应，
 签名见[传输层与字节流](./transports.md)。
 

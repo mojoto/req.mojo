@@ -6,7 +6,7 @@ from std.memory import Pointer
 from std.time import sleep
 from ._control import _Control, _now
 from ._exceptions import HTTPError, ErrorKind
-from ._transports._library import _load_library, _symbol
+from ._transports._library import _CReadOrigin, _load_library, _symbol
 
 
 struct Retry(ImplicitlyCopyable):
@@ -82,14 +82,12 @@ struct Retry(ImplicitlyCopyable):
             if not digits:
                 var library = _load_library()
                 var parse = _symbol[
-                    def(
-                        Pointer[c_char, ImmutAnyOrigin]
-                    ) thin abi("C") -> Float64
+                    def(Pointer[c_char, _CReadOrigin]) thin abi("C") -> Float64
                 ](library, "req_retry_after")
                 seconds = parse(
                     value.as_c_string_span()
                     .ptr()
-                    .unsafe_origin_cast[ImmutAnyOrigin]()
+                    .unsafe_origin_cast[_CReadOrigin]()
                 )
             if seconds > self.max_backoff:
                 # Never retry earlier than the server requested.

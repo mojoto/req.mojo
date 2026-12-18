@@ -61,6 +61,12 @@ def main() raises:
 活动流开始消费后不能重启迭代器或混合 raw 与解码读取。
 `break` 不会自动关闭响应；使用上下文或显式 `close()`。
 
+建议在 `with` 中遍历响应。Mojo 1.3 上，如果首项之后的读取或解码失败，
+`for` 循环会结束，退出响应上下文时会抛出原始 `HTTPError`。
+不用上下文时，在循环后调用 `response.raise_for_stream_error()` 确认结果完整。
+如果要在出错的那次读取立即收到异常，所有版本都可以逐次调用迭代器的
+`next_chunk()`，直到返回 `None`。
+
 ```mojo
 import req
 
